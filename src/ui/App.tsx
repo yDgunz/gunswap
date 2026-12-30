@@ -12,6 +12,7 @@ import { fromQuery, toQuery } from './link';
 import { Transport } from './Transport';
 import { useFullscreen } from './useFullscreen';
 import { useIdle } from './useIdle';
+import { useStored } from './useStored';
 
 type Tab = 'patterns' | 'adjust' | 'discover';
 const TABS: [Tab, string][] = [['patterns', 'Patterns'], ['adjust', 'Adjust'], ['discover', 'Discover']];
@@ -19,7 +20,6 @@ const TABS: [Tab, string][] = [['patterns', 'Patterns'], ['adjust', 'Adjust'], [
 const FIRST = EXAMPLES[0].examples[0].spec;
 /** Real juggling is too quick to follow, so start at half speed. */
 const DEFAULT_SPEED = 0.5;
-const LOOK_KEY = 'gunswap.look';
 const DEFAULT_LOOK: Omit<Look, 'theme'> = { palette: 'mixed', figure: true, trails: true, paths: false };
 
 type Compiled = { pattern: Pattern } | { error: PatternError };
@@ -49,9 +49,9 @@ export function App() {
   // The pattern has the whole window to itself until the menu is asked for.
   const [menu, setMenu] = useState(false);
   const [tab, setTab] = useState<Tab>('patterns');
-  const [random, setRandom] = useState<RandomOptions>({});
+  const [random, setRandom] = useStored<RandomOptions>('random', {});
   const [playing, setPlaying] = useState(true);
-  const [speed, setSpeed] = useState(DEFAULT_SPEED);
+  const [speed, setSpeed] = useStored('speed', DEFAULT_SPEED);
   const [look, setLook] = useLook();
   const [copied, setCopied] = useState(false);
 
@@ -88,6 +88,10 @@ export function App() {
   useEffect(() => stage?.setLook(look), [stage, look]);
   useEffect(() => stage?.setPlaying(playing), [stage, playing]);
   useEffect(() => stage?.setSpeed(speed), [stage, speed]);
+
+  useEffect(() => {
+    document.title = `${pattern.spec.siteswap} · Gunswap`;
+  }, [pattern]);
 
   /** Opens a pattern, so that the back button returns to the one before. */
   const load = useCallback((next: PatternSpec) => {
@@ -233,13 +237,7 @@ export function App() {
 
 /** How the scene looks: remembered between visits, and following the system's light or dark theme. */
 function useLook(): [Look, (change: Partial<Look>) => void] {
-  const [choices, setChoices] = useState(() => {
-    try {
-      return { ...DEFAULT_LOOK, ...JSON.parse(localStorage.getItem(LOOK_KEY) ?? '{}') };
-    } catch {
-      return DEFAULT_LOOK;
-    }
-  });
+  const [choices, setChoices] = useStored<Partial<typeof DEFAULT_LOOK>>('look', {});
   const [dark, setDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches);
   useEffect(() => {
     const query = matchMedia('(prefers-color-scheme: dark)');
@@ -247,14 +245,7 @@ function useLook(): [Look, (change: Partial<Look>) => void] {
     query.addEventListener('change', update);
     return () => query.removeEventListener('change', update);
   }, []);
-  useEffect(() => {
-    try {
-      localStorage.setItem(LOOK_KEY, JSON.stringify(choices));
-    } catch {
-      // Private browsing. The look just won't be remembered.
-    }
-  }, [choices]);
-  const look = useMemo<Look>(() => ({ ...choices, theme: dark ? 'dark' : 'light' }), [choices, dark]);
-  const change = useCallback((c: Partial<Look>) => setChoices((old: typeof DEFAULT_LOOK) => ({ ...old, ...c })), []);
+  const look = useMemo<Look>(() => ({ ...DEFAULT_LOOK, ...choices, theme: dark ? 'dark' : 'light' }), [choices, dark]);
+  const change = useCallback((c: Partial<Look>) => setChoices((old) => ({ ...old, ...c })), [setChoices]);
   return [look, change];
 }
