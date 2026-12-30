@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { PatternSpec, RandomOptions } from '../core';
 import { EXAMPLES } from '../library/examples';
 import { Choice, Section } from './controls';
@@ -18,6 +19,8 @@ const COUNTS = [ANY, '3', '4', '5', '6', '7', '8'].map((n) => [n, n === ANY ? 'A
 
 export function Library({ spec, random, onLoad, onRandom, onRandomOptions }: Props) {
   const current = toQuery(spec);
+  const [filter, setFilter] = useState('');
+  const groups = matching(filter);
   return (
     <>
       <div className="random">
@@ -41,7 +44,17 @@ export function Library({ spec, random, onLoad, onRandom, onRandomOptions }: Pro
           onChange={(props) => onRandomOptions({ ...random, props: props === ANY ? undefined : Number(props) })}
         />
       </div>
-      {EXAMPLES.map((group) => (
+      <input
+        type="text"
+        aria-label="Filter examples"
+        placeholder="Filter examples"
+        value={filter}
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(e) => setFilter(e.target.value)}
+      />
+      {groups.length === 0 && <p className="note">No examples match.</p>}
+      {groups.map((group) => (
         <Section key={group.name} title={group.name}>
           <ul className="list">
             {group.examples.map((example) => (
@@ -61,4 +74,20 @@ export function Library({ spec, random, onLoad, onRandom, onRandomOptions }: Pro
       ))}
     </>
   );
+}
+
+/** Examples whose name or siteswap has the text in it, or whole groups whose name does. */
+function matching(filter: string): typeof EXAMPLES {
+  const text = filter.trim().toLowerCase();
+  if (!text) return EXAMPLES;
+  return EXAMPLES.map((group) =>
+    group.name.toLowerCase().includes(text)
+      ? group
+      : {
+          ...group,
+          examples: group.examples.filter(({ name, spec }) =>
+            `${name}\n${spec.siteswap}`.toLowerCase().includes(text),
+          ),
+        },
+  ).filter((group) => group.examples.length > 0);
 }
