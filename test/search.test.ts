@@ -59,8 +59,27 @@ describe('Machine', () => {
 describe('randomPattern', () => {
   it('always gives a pattern that works', () => {
     const random = seeded(7);
-    const specs = Array.from({ length: 40 }, () => randomPattern(random));
+    const specs = Array.from({ length: 40 }, () => randomPattern({}, random));
     for (const spec of specs) expect(() => new Pattern(spec)).not.toThrow();
     expect(new Set(specs.map((s) => s.siteswap)).size).toBeGreaterThan(20);
   });
+
+  const styles = ['ball', 'bounce', 'club', 'ring'] as const;
+  const modes = ['async', 'sync', 'passing'] as const;
+  it.each(styles.flatMap((style) => modes.map((mode) => [style, mode] as const)))(
+    'keeps to what was asked for: %s, %s',
+    (style, mode) => {
+      const random = seeded(11);
+      for (let props = 3; props <= 8; props++) {
+        const spec = randomPattern({ style, mode, props }, random);
+        const pattern = new Pattern(spec);
+        expect(pattern.props).toHaveLength(props);
+        expect(spec.props).toEqual([style === 'bounce' ? 'ball' : style]);
+        expect(spec.siteswap.includes('B')).toBe(style === 'bounce');
+        expect(spec.siteswap).not.toMatch(/B(\{.\})?B/);
+        expect(spec.siteswap.startsWith('(')).toBe(mode === 'sync');
+        expect(pattern.jugglerCount).toBe(mode === 'passing' ? 2 : 1);
+      }
+    },
+  );
 });

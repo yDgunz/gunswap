@@ -1,8 +1,20 @@
 import { countCollisions } from './collide';
 import { PatternError } from './errors';
 import type { Mode } from './machine';
+import { parseSiteswap } from './notation';
 import { DEFAULT_SPEC, Pattern, type PatternSpec } from './pattern';
+import type { PropKind } from './props';
 import { DEFAULT_SEARCH, searchSiteswaps } from './search';
+import { SURFACE_PRESETS } from './surface';
+
+/** What a random pattern has to be. Anything left out is a surprise. */
+export interface RandomOptions {
+  /** `ball`, `ring` and `club` patterns stay in the air. `bounce` is balls off the floor. */
+  style?: PropKind | 'bounce';
+  mode?: Mode;
+  /** How many props, from 3 to 8. */
+  props?: number;
+}
 
 /** Hand paths worth meeting at random, from everyday to showy. */
 const PATHS = [
@@ -15,26 +27,21 @@ const PATHS = [
   '(20)(-20).(-20)(20)',
   '(0,10)(-20,10).(0)(20).(0)(-20)',
 ];
+/** Bounces need the hands apart, to keep what goes down away from what comes up. */
+const BOUNCE_PATHS = ['(30)(25)', '(30)(10)', '(28)(22)', '(10)(30)'];
 
 const ATTEMPTS = 60;
 
-/** A random pattern that is safe to show: valid, varied, and without props colliding. */
-export function randomPattern(random: () => number = Math.random): PatternSpec {
-  const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)];
-  let best = DEFAULT_SPEC;
+type Pick = <T>(items: readonly T[]) => T;
+
+/** A random pattern that is safe to show: valid, varied, and with as few collisions as it can find. */
+export function randomPattern(options: RandomOptions = {}, random: () => number = Math.random): PatternSpec {
+  const pick: Pick = (items) => items[Math.floor(random() * items.length)];
+  let best: PatternSpec | undefined;
   let fewest = Infinity;
   for (let i = 0; i < ATTEMPTS && fewest > 0; i++) {
-    const mode: Mode = pick(['async', 'async', 'async', 'sync', 'passing']);
-    const props = mode === 'passing' ? pick([6, 6, 7]) : pick([3, 3, 4, 4, 5]);
-    const siteswap = randomSiteswap(mode, props, random);
-    if (!siteswap) continue;
-    const spec: PatternSpec = {
-      ...DEFAULT_SPEC,
-      siteswap,
-      path: mode === 'passing' ? PATHS[0] : pick(PATHS),
-      props: [mode === 'passing' ? 'club' : pick(['ball', 'ball', 'ball', 'ring', 'club'] as const)],
-      beat: 0.25,
-    };
+    const spec = propose(options, pick, random);
+    if (!spec) continue;
     try {
       const collisions = countCollisions(new Pattern(spec));
       if (collisions < fewest) [best, fewest] = [spec, collisions];
@@ -42,7 +49,43 @@ export function randomPattern(random: () => number = Math.random): PatternSpec {
       if (!(error instanceof PatternError)) throw error;
     }
   }
+  if (!best) throw new PatternError('Nothing fits those choices.');
   return best;
+}
+
+function propose(options: RandomOptions, pick: Pick, random: () => number): PatternSpec | undefined {
+  const mode = options.mode ?? pick(['async', 'async', 'async', 'sync', 'passing'] as const);
+  const passing = mode === 'passing';
+  const style =
+    options.style ?? (passing ? 'club' : pick(['ball', 'ball', 'ball', 'ring', 'club', 'bounce'] as const));
+  const props = options.props ?? pick(passing ? [6, 6, 7] : [3, 3, 4, 4, 5]);
+  const siteswap = randomSiteswap(mode, props, random);
+  if (!siteswap) return;
+  if (style === 'bounce') {
+    return {
+      ...DEFAULT_SPEC,
+      siteswap: addBounces(siteswap, pick, random),
+      path: pick(BOUNCE_PATHS),
+      surfaces: SURFACE_PRESETS.floor.map((s) => ({ ...s, size: passing ? 1.2 : s.size })),
+      beat: pick([0.24, 0.27, 0.3]),
+    };
+  }
+  return { ...DEFAULT_SPEC, siteswap, path: passing ? PATHS[0] : pick(PATHS), props: [style], beat: 0.25 };
+}
+
+/** Sends the highest throw by way of the floor, and perhaps some of the others. */
+function addBounces(siteswap: string, pick: Pick, random: () => number): string {
+  const parsed = parseSiteswap(siteswap).jugglers.flat().flatMap((beat) => beat.throws);
+  // A `*` repeats throws that are only written once.
+  const throws = [...new Map(parsed.map((t) => [t.at, t])).values()];
+  const highest = Math.max(...throws.map((t) => t.value));
+  const bounce = pick(['B', 'B{L}', 'B{F}']);
+  const share = pick([0, 0.5, 1]);
+  // Work backwards, so that earlier positions stay right.
+  return throws
+    .filter((t) => t.value === highest || (t.value > 2 && random() < share))
+    .sort((a, b) => b.end - a.end)
+    .reduce((text, { end }) => text.slice(0, end) + bounce + text.slice(end), siteswap);
 }
 
 function randomSiteswap(mode: Mode, props: number, random: () => number): string | undefined {
@@ -53,7 +96,7 @@ function randomSiteswap(mode: Mode, props: number, random: () => number): string
     ...DEFAULT_SEARCH,
     mode,
     props,
-    maxThrow: mode === 'passing' ? 4 : mode === 'sync' ? 8 : props + 4,
+    maxThrow: { async: props + 4, sync: Math.max(8, props + 2), passing: Math.max(4, Math.ceil(props / 2) + 1) }[mode],
     minPeriod: period,
     maxPeriod: period,
     random,

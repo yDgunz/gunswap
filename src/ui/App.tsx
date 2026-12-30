@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  DEFAULT_SPEC, Pattern, PatternError, SURFACE_PRESETS, type Mode, type PatternSpec,
+  DEFAULT_SPEC, Pattern, PatternError, randomPattern, SURFACE_PRESETS, type Mode, type PatternSpec, type RandomOptions,
 } from '../core';
 import { EXAMPLES } from '../library/examples';
 import { Stage, type Look } from '../render/stage';
@@ -10,6 +10,8 @@ import { Discover } from './Discover';
 import { Library } from './Library';
 import { fromQuery, toQuery } from './link';
 import { Transport } from './Transport';
+import { useFullscreen } from './useFullscreen';
+import { useIdle } from './useIdle';
 
 type Tab = 'patterns' | 'adjust' | 'discover';
 const TABS: [Tab, string][] = [['patterns', 'Patterns'], ['adjust', 'Adjust'], ['discover', 'Discover']];
@@ -44,7 +46,10 @@ export function App() {
   const [spec, setSpec] = useState(() => fromQuery(location.search) ?? FIRST);
   // Counts the patterns that have been opened, as opposed to adjusted. Each one gets a fresh start.
   const [opened, setOpened] = useState(0);
+  // The pattern has the whole window to itself until the menu is asked for.
+  const [menu, setMenu] = useState(false);
   const [tab, setTab] = useState<Tab>('patterns');
+  const [random, setRandom] = useState<RandomOptions>({});
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(DEFAULT_SPEED);
   const [look, setLook] = useLook();
@@ -57,14 +62,18 @@ export function App() {
   if ('pattern' in compiled) last.current = compiled.pattern;
   const pattern = (last.current ??= new Pattern(FIRST));
 
+  const fullscreen = useFullscreen();
+  const idle = useIdle(playing && !menu);
+
   const canvas = useRef<HTMLCanvasElement>(null);
+  const clearArea = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<Stage>();
   const [failure, setFailure] = useState(false);
 
   useEffect(() => {
     let created: Stage;
     try {
-      created = new Stage(canvas.current!, look);
+      created = new Stage(canvas.current!, clearArea.current!, look);
     } catch {
       setFailure(true);
       return;
@@ -126,6 +135,8 @@ export function App() {
     adjust(change);
   };
 
+  const surprise = () => load(randomPattern(random));
+
   const juggle = (siteswap: string, mode: Mode) =>
     load({ ...DEFAULT_SPEC, siteswap, props: mode === 'passing' ? ['club'] : spec.props });
 
@@ -143,16 +154,35 @@ export function App() {
   const summary = useMemo(() => describe(pattern), [pattern]);
 
   return (
-    <div className="app">
+    <div className="app" data-menu={menu || undefined} data-idle={idle || undefined}>
       <main>
-        <div className="canvas">
-          <canvas ref={canvas} aria-label={`Animation of ${pattern.spec.siteswap}`} />
+        <canvas ref={canvas} aria-label={`Animation of ${pattern.spec.siteswap}`} />
+        <div className="corner controls">
+          <button type="button" onClick={surprise}>Random</button>
+          {fullscreen.available && (
+            <button
+              type="button"
+              className="icon"
+              onClick={fullscreen.toggle}
+              aria-label={fullscreen.on ? 'Leave full screen' : 'Full screen'}
+              title={fullscreen.on ? 'Leave full screen' : 'Full screen'}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d={fullscreen.on ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'} />
+              </svg>
+            </button>
+          )}
+          <button type="button" aria-expanded={menu} aria-controls="menu" onClick={() => setMenu(!menu)}>
+            {menu ? 'Close menu' : 'Menu'}
+          </button>
+        </div>
+        <div className="clear" ref={clearArea}>
           {failure && <p className="failure">This browser can’t show 3D graphics. Check that WebGL is turned on.</p>}
         </div>
         {stage && <Transport {...{ stage, pattern, playing, speed }} onPlaying={setPlaying} onSpeed={setSpeed} />}
       </main>
 
-      <aside>
+      <aside id="menu" hidden={!menu}>
         <header className="top">
           <div className="brand">
             <h1>Gunswap</h1>
@@ -188,7 +218,7 @@ export function App() {
         </header>
         {/* Every panel stays mounted, so searches survive a change of tab. */}
         <div className="panel" hidden={tab !== 'patterns'}>
-          <Library spec={spec} onLoad={load} />
+          <Library {...{ spec, random }} onLoad={load} onRandom={surprise} onRandomOptions={setRandom} />
         </div>
         <div className="panel" hidden={tab !== 'adjust'}>
           <Adjust {...{ spec, pattern, look }} onChange={adjust} onLook={setLook} />

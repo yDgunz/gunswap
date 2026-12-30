@@ -52,7 +52,7 @@ export function Transport({ stage, pattern, playing, speed, onPlaying, onSpeed }
       <input
         ref={scrubber}
         type="range"
-        className="scrubber"
+        className="scrubber controls"
         aria-label="Position in the pattern"
         min={0}
         max={1}
@@ -63,7 +63,7 @@ export function Transport({ stage, pattern, playing, speed, onPlaying, onSpeed }
           stage.seek(Number(e.currentTarget.value) * pattern.loop * 0.99999);
         }}
       />
-      <div className="buttons">
+      <div className="buttons controls">
         <button type="button" className="play" onClick={() => onPlaying(!playing)} aria-label={playing ? 'Pause' : 'Play'}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d={playing ? 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z' : 'M8 5l11 7-11 7z'} />

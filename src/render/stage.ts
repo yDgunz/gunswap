@@ -68,7 +68,11 @@ export class Stage {
   private request = 0;
   private lastFrame = 0;
 
-  constructor(private readonly canvas: HTMLCanvasElement, look: Look) {
+  /**
+   * The canvas can run underneath other things. `clearArea` is an element covering the part
+   * that is always in plain view, and patterns are framed to fit inside it.
+   */
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly clearArea: HTMLElement, look: Look) {
     this.look = look;
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -91,7 +95,8 @@ export class Stage {
     this.controls.addEventListener('start', () => (this.framed = false));
 
     this.resizer = new ResizeObserver(() => this.resize());
-    this.resizer.observe(canvas.parentElement!);
+    this.resizer.observe(canvas);
+    this.resizer.observe(clearArea);
     this.applyTheme();
   }
 
@@ -325,11 +330,14 @@ export class Stage {
   }
 
   private resize(): void {
-    const { clientWidth: width, clientHeight: height } = this.canvas.parentElement!;
-    if (!width || !height) return;
-    this.renderer.setSize(width, height, false);
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
+    const whole = this.canvas.getBoundingClientRect();
+    const clear = this.clearArea.getBoundingClientRect();
+    if (!whole.width || !whole.height || !clear.width || !clear.height) return;
+    this.renderer.setSize(whole.width, whole.height, false);
+    // The camera is aimed at the clear area, and its view extended to the rest of the canvas.
+    this.camera.setViewOffset(
+      clear.width, clear.height, whole.left - clear.left, whole.top - clear.top, whole.width, whole.height,
+    );
     if (this.framed) this.frame();
     // Resizing clears the canvas, so draw now instead of flashing blank until the next frame.
     this.draw();

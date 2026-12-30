@@ -9,7 +9,7 @@ export * from './machine';
 export * from './notation';
 export * from './pattern';
 export { PROP_SHAPES, type PropKind } from './props';
-export { randomPattern } from './random';
+export { randomPattern, type RandomOptions } from './random';
 export * from './schedule';
 export * from './search';
 export { arrange, Frame, type Formation, type Stance } from './stance';
