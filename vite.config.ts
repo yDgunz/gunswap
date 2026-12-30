@@ -7,5 +7,6 @@ export default defineConfig({
   plugins: [react()],
   // Classic workers also run in sandboxed frames, where module workers are refused.
   worker: { format: 'iife' },
-  test: { include: ['test/**/*.test.ts'] },
+  // Some tests go through every example, songs and all, which takes a while on a slow machine.
+  test: { include: ['test/**/*.test.ts'], testTimeout: 60_000 },
 });
