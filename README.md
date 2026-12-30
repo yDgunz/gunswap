@@ -22,8 +22,8 @@ npm test         # run the tests
 npm run build    # type-check and build into dist/
 ```
 
-Pushing to `master` tests, builds and deploys to GitHub Pages. This needs **Settings → Pages → Source**
-set to **GitHub Actions**.
+Pushing to `master` tests, builds and deploys to [GitHub Pages](https://ydgunz.github.io/gunswap/), by way of the
+`gh-pages` branch.
 
 ## How it fits together
 

@@ -20,21 +20,31 @@ jobs:
       - run: npm test
       - run: npm run build
       - if: github.ref == 'refs/heads/master'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
+          name: site
           path: dist
 
+  # GitHub Pages serves the gh-pages branch. Each deployment is a commit on top of the last.
   deploy:
     if: github.ref == 'refs/heads/master'
     needs: build
     runs-on: ubuntu-latest
     permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      contents: write
     concurrency: pages
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+      - run: git rm -rq .
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+      - run: |
+          touch .nojekyll
+          git add --all
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git diff --cached --quiet || git commit -m "Deploy $GITHUB_SHA"
+          git push
