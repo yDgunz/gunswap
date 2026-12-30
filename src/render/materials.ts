@@ -1,5 +1,6 @@
 import {
-  DoubleSide, LineBasicMaterial, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, ShaderMaterial,
+  DoubleSide, LineBasicMaterial, MeshBasicMaterial, MeshLambertMaterial, MeshPhysicalMaterial, MeshStandardMaterial,
+  ShaderMaterial,
 } from 'three';
 import { Lamps } from './lamps';
 import type { SceneTheme } from './theme';
@@ -42,9 +43,9 @@ export class Materials {
   /** For props that are lights themselves. */
   readonly lamp = new ShaderMaterial(LAMP);
   readonly handle = this.lamps.light(new MeshStandardMaterial({ roughness: 0.5 }));
-  readonly figure = this.lamps.light(new MeshStandardMaterial({ roughness: 0.72 }));
+  readonly figure = this.lamps.light(new MeshLambertMaterial());
   /** For jugglers who come and go. */
-  readonly visitor = this.lamps.light(new MeshStandardMaterial({ roughness: 0.72, transparent: true }));
+  readonly visitor = this.lamps.light(new MeshLambertMaterial({ transparent: true }));
   readonly trail = new MeshBasicMaterial({
     vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide,
   });

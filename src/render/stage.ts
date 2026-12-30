@@ -55,13 +55,15 @@ const BESIDE = new Vector3(1, 0.3, -0.45);
 const UP = new Vector3(0, 1, 0);
 /** How finely to draw, from best to fastest. If a device can't keep up, it moves on to the next. */
 const QUALITY = [
-  { ratio: 2, reflections: true },
-  { ratio: 1.5, reflections: true },
-  { ratio: 1.25, reflections: true },
+  { ratio: 1.75, reflections: true },
+  { ratio: 1.4, reflections: true },
+  { ratio: 1.15, reflections: true },
   { ratio: 1, reflections: false },
 ];
+/** Large windows are drawn less finely, or they would have far more to draw than small ones. */
+const MOST_PIXELS = 2.6e6;
 /** It can't keep up if frames take longer than this on average, in milliseconds, over this many of them. */
-const SLOW_FRAME = 24;
+const SLOW_FRAME = 19;
 const TRIAL = 45;
 const STILL = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -161,7 +163,7 @@ export class Stage {
    */
   constructor(private readonly canvas: HTMLCanvasElement, private readonly clearArea: HTMLElement, look: Look) {
     this.look = look;
-    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
 
@@ -174,7 +176,7 @@ export class Stage {
     this.room = generator.fromScene(new RoomEnvironment(), 0.04).texture;
     generator.dispose();
     this.scene.environment = this.room;
-    this.finish = new Finish(this.renderer, this.scene, this.camera);
+    this.finish = new Finish(this.renderer);
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
@@ -385,8 +387,7 @@ export class Stage {
     if (trails instanceof LightTrails) trails.setPixels(floor.pixels);
     floor.reflect(renderer, this.scene, this.camera);
     if (trails instanceof LightTrails) trails.setPixels(this.canvas.height);
-    if (this.look.glow) this.finish.render();
-    else renderer.render(this.scene, this.camera);
+    this.finish.render(this.scene, this.camera, this.look.glow);
   }
 
   private get theme(): SceneTheme {
@@ -410,6 +411,7 @@ export class Stage {
       part?.dispose();
     }
     this.scene.remove(...this.figures);
+    for (const figure of this.figures) figure.dispose();
     this.props = this.trails = this.paths = this.surfaces = undefined;
     this.figures = [];
   }
@@ -555,10 +557,10 @@ export class Stage {
     const clear = this.clearArea.getBoundingClientRect();
     if (!whole.width || !whole.height || !clear.width || !clear.height) return;
     const { ratio, reflections } = QUALITY[this.quality];
-    const pixels = Math.min(window.devicePixelRatio, ratio);
+    const pixels = Math.min(window.devicePixelRatio, ratio, Math.sqrt(MOST_PIXELS / (whole.width * whole.height)));
     this.renderer.setPixelRatio(pixels);
     this.renderer.setSize(whole.width, whole.height, false);
-    this.finish.setSize(whole.width, whole.height, pixels);
+    this.finish.setSize(whole.width * pixels, whole.height * pixels);
     this.floor.setSize(whole.width * pixels, whole.height * pixels);
     this.floor.reflective = reflections;
     // The camera is aimed at the clear area, and its view extended to the rest of the canvas.

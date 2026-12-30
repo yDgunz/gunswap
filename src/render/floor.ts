@@ -7,7 +7,7 @@ import { LAMP_UNIFORMS, MAX_LAMPS, type Lamps } from './lamps';
 import type { SceneTheme } from './theme';
 
 /** Reflections are blurred anyway, so they are drawn this much smaller. */
-const SHRINK = 3;
+const SHRINK = 4;
 const MAX_RIPPLES = 10;
 /** How long a ripple lasts, in seconds. */
 const RIPPLE = 0.9;
@@ -38,21 +38,27 @@ const fragmentShader = /* glsl */ `
   varying vec3 vWorld;
 
   void main() {
+    float fade = 1.0 - smoothstep(extent.z, extent.w, distance(vWorld.xz, extent.xy));
+    if (fade <= 0.0) {
+      gl_FragColor = vec4(background, 1.0);
+      #include <colorspace_fragment>
+      return;
+    }
     vec2 at = vMirrored.xy / vMirrored.w;
     // Polished floors smear reflections towards the viewer.
     vec3 seen = vec3(0.0);
     float total = 0.0;
-    for (int y = -3; y <= 3; y++)
-      for (int x = -1; x <= 1; x++) {
-        float weight = exp(-0.22 * float(y * y) - 0.7 * float(x * x));
-        seen += min(textureLod(reflection, at + vec2(float(x) * 2.0, float(y) * 3.0) * texel, 1.8).rgb, vec3(4.0)) * weight;
+    // Two samples in each of five rows, staggered, from a picture that has been blurred by shrinking.
+    for (int y = -2; y <= 2; y++)
+      for (int x = 0; x < 2; x++) {
+        float weight = exp(-0.35 * float(y * y));
+        seen += min(textureLod(reflection, at + vec2(float(x) * 2.4 - 1.2 + 0.6 * mod(float(y), 2.0), float(y) * 2.8) * texel, 1.5).rgb, vec3(4.0)) * weight;
         total += weight;
       }
     seen /= total;
 
     vec3 eye = normalize(cameraPosition - vWorld);
     float glancing = pow(1.0 - max(0.0, eye.y), 3.0);
-    float fade = 1.0 - smoothstep(extent.z, extent.w, distance(vWorld.xz, extent.xy));
     vec3 color = mix(background, seen, mirrored * (0.25 + 0.75 * glancing) * fade);
 
     for (int i = 0; i < ${MAX_LAMPS}; i++) {
