@@ -216,13 +216,13 @@ class Parser {
   private bounce(): BounceSpec {
     if (this.peek() !== '{') return { surfaces: [0] };
     const at = this.pos;
-    const match = /^([HLF]*)(\d*)([HLF]*)$/.exec(this.braces());
+    const match = /^([HLF]*)((?:\d[\da-z]*)?)([HLF]*)$/.exec(this.braces());
     const name = match ? match[1] + match[3] : '';
     if (!match || (name && !BOUNCE_STYLES[name]))
       throw new PatternError('A bounce looks like B, B{L}, B{HF} or B{L2}', at);
 
-    // The first digit counts bounces, the rest name surfaces. Missing surfaces default to the first.
-    const [count = 1, ...surfaces] = [...match[2]].map(Number);
+    // The first digit counts bounces, the rest name surfaces: 0 to 9, then a to z. Missing surfaces default to the first.
+    const [count = 1, ...surfaces] = [...match[2]].map((c) => parseInt(c, 36));
     if (count === 0) throw new PatternError('A bounce needs at least one bounce', at);
     while (surfaces.length < count) surfaces.push(0);
     return { style: BOUNCE_STYLES[name], surfaces: surfaces.slice(0, count) };

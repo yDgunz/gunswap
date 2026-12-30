@@ -236,20 +236,25 @@ export function App() {
       <main>
         <canvas ref={canvas} aria-label={`Animation of ${title ?? pattern.spec.siteswap}`} />
         <div className="corner controls">
-          <button type="button" onClick={surprise}>Random</button>
-          <IconButton icon="diagram" label="Throw diagram" on={diagram} onClick={() => setDiagram(!diagram)} />
-          <IconButton icon="glow" label="Light painting" on={look.glow} onClick={() => setLook({ glow: !look.glow })} />
-          <IconButton icon="sound" label="Sound of bounces" on={sound} onClick={() => setSound(!sound)} />
-          {fullscreen.available && (
-            <IconButton
-              icon={fullscreen.on ? 'leave' : 'fullscreen'}
-              label={fullscreen.on ? 'Leave full screen' : 'Full screen'}
-              onClick={fullscreen.toggle}
-            />
-          )}
-          <button type="button" aria-expanded={menu} aria-controls="menu" aria-label={menu ? 'Close menu' : 'Menu'} onClick={() => setMenu(!menu)}>
-            {menu ? 'Close' : 'Menu'}
-          </button>
+          <div>
+            <button type="button" aria-pressed={!!act} onClick={routine}>Endless routine</button>
+            <button type="button" onClick={surprise}>Random pattern</button>
+          </div>
+          <div>
+            <IconButton icon="diagram" label="Throw diagram" on={diagram} onClick={() => setDiagram(!diagram)} />
+            <IconButton icon="glow" label="Light painting" on={look.glow} onClick={() => setLook({ glow: !look.glow })} />
+            <IconButton icon="sound" label="Sound of bounces" on={sound} onClick={() => setSound(!sound)} />
+            {fullscreen.available && (
+              <IconButton
+                icon={fullscreen.on ? 'leave' : 'fullscreen'}
+                label={fullscreen.on ? 'Leave full screen' : 'Full screen'}
+                onClick={fullscreen.toggle}
+              />
+            )}
+            <button type="button" aria-expanded={menu} aria-controls="menu" aria-label={menu ? 'Close menu' : 'Menu'} onClick={() => setMenu(!menu)}>
+              {menu ? 'Close' : 'Menu'}
+            </button>
+          </div>
         </div>
         <div className="clear" ref={clearArea}>
           {failure && <p className="failure">This browser can’t show 3D graphics. Check that WebGL is turned on.</p>}

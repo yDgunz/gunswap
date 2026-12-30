@@ -155,7 +155,7 @@ function Surfaces({ spec, onChange }: Pick<Props, 'spec' | 'onChange'>) {
       {surfaces.map((surface, i) => (
         <details key={i} className="item">
           <summary>
-            Surface {i}
+            Surface {i.toString(36)}
             <button
               type="button"
               className="quiet"

@@ -8,7 +8,7 @@ const ROWS: [string, string][] = [
   ['<3P2|3P3|3P1>', 'With more jugglers, say who the pass is to.'],
   ['5B', 'Bounce off surface 0, by the gentlest throw that fits.'],
   ['5B{HL}', 'L lift, F force, HL hyperlift or HF hyperforce.'],
-  ['7B{201}', '2 bounces: surface 0, then surface 1.'],
+  ['7B{201}', '2 bounces: surface 0, then surface 1. After 9 come a to z.'],
   ['5O', 'Thrown up and out of the pattern.'],
   ['4I', 'A new prop drops in, and is thrown as a 4. As many have to come in as go out.'],
   ['3S{2}', 'Turns in the air, for clubs.'],

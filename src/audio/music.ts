@@ -41,8 +41,9 @@ export class Music {
     const until = time + AHEAD * speed;
     if (until <= this.done) return;
     for (const bounce of pattern.bouncesBetween(this.done, until)) {
+      // From the front, the juggler's right is on the left.
       const at = this.context.currentTime + (bounce.time - time) / speed;
-      this.play(pitch(noteOf(pattern.surfaces, bounce.surface)), Math.min(1, bounce.speed / LOUDEST), Math.max(-0.8, Math.min(0.8, bounce.position.x)), at);
+      this.play(pitch(noteOf(pattern.surfaces, bounce.surface)), Math.min(1, bounce.speed / LOUDEST), Math.max(-0.8, Math.min(0.8, -bounce.position.x / 2)), at);
     }
     this.done = until;
   }

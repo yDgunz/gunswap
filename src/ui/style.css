@@ -57,8 +57,9 @@ main > :not(canvas) { position: relative; }
 main .controls { pointer-events: auto; transition: opacity 0.25s; }
 .app[data-idle] main .controls { opacity: 0; }
 .app[data-idle] canvas { cursor: none; }
-.corner { align-self: flex-end; display: flex; gap: 6px; padding: 14px 20px 0; padding-top: max(14px, env(safe-area-inset-top)); }
+.corner { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding: 14px 20px 0; padding-top: max(14px, env(safe-area-inset-top)); }
 .corner button { min-height: 38px; background: var(--panel); }
+.corner div { display: flex; gap: 6px; }
 .corner .icon { width: 38px; padding: 0; }
 .corner button[aria-pressed='true'] { background: var(--strong); }
 .corner svg { width: 20px; height: 20px; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 2; }
@@ -97,8 +98,9 @@ input[aria-invalid='true'] { border-color: var(--error); }
 .transport { display: grid; gap: 6px; padding: 0 20px 16px; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 .ticker { text-align: center; color: var(--soft); font-size: 17px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
 .ticker b { font-weight: inherit; padding: 1px 2px; border-radius: 4px; }
-.score b { padding: 1px 5px; }
-.score .now { background: var(--note, var(--strong)); color: #15181e; }
+.score span { display: inline-grid; vertical-align: top; grid-auto-rows: 24px; min-width: 22px; line-height: 24px; }
+.score b { padding: 0 5px; }
+.score .now { background: var(--note); color: #15181e; }
 .ticker:not(.score) .now { background: var(--strong); color: var(--on-strong); }
 .caption { text-align: center; color: var(--soft); font-size: 15px; animation: arrive 0.5s; }
 .caption b { color: var(--ink); font-size: 20px; margin-right: 8px; }

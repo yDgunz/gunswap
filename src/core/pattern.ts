@@ -93,6 +93,8 @@ export interface Bounce {
   /** In seconds. */
   time: number;
   prop: number;
+  /** Who threw it. */
+  juggler: number;
   /** Which surface, by its place in the pattern's list. */
   surface: number;
   position: Vec3;
@@ -451,7 +453,7 @@ class Compiler {
           const [before, after] = [leg.flight.arcs[i], leg.flight.arcs[i + 1]];
           const incoming = fall(before.velocity, after.start - before.start);
           const speed = Math.abs(dot(incoming, this.surfaces[surface].normal));
-          bounces.push({ time: released * beat + after.start, surface, position: after.position, speed });
+          bounces.push({ time: released * beat + after.start, juggler: from.juggler, surface, position: after.position, speed });
         });
       }
       at = caught;

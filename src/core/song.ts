@@ -19,6 +19,8 @@ import { add, addScaled, clamp, dot, length, normalize, sub, vec, type Vec3 } fr
 export interface Song {
   /** One entry for each beat: a note such as `C4` or `F#4`, or `-` for none. Bar lines are ignored. */
   notes: string;
+  /** What a second juggler plays along with it, written the same way and just as long. */
+  harmony?: string;
   balls: 3 | 5 | 7;
   /** Seconds between beats. */
   beat?: number;
@@ -26,7 +28,7 @@ export interface Song {
 
 interface Arrangement {
   beat: number;
-  /** Beats from when a ball is due in the hand until it hits a panel. */
+  /** Beats from when a ball is due in the hand until it hits a panel. Not a whole number, or notes would fall right where the loop joins. */
   strike: number;
   /** Where the hands throw and catch, in metres out from the middle. */
   throwAt: number;
@@ -36,14 +38,19 @@ interface Arrangement {
   reach: number;
 }
 
+/** Harmonies are played on panels this high up, in metres. Balls don't fall as far, so they are quieter. */
+const HARMONY_HEIGHT = 0.4;
+/** Between the nearest panels of two jugglers, in metres. */
+const GAP = 0.35;
+
 const ARRANGEMENTS: Record<Song['balls'], Arrangement> = {
-  3: { beat: 0.3, strike: 2, throwAt: 0.1, catchAt: 0.35, spacing: 0.24, reach: 0.4 },
-  5: { beat: 0.24, strike: 2, throwAt: 0.15, catchAt: 0.3, spacing: 0.24, reach: 0.4 },
-  7: { beat: 0.16, strike: 2.6, throwAt: 0.15, catchAt: 0.32, spacing: 0.24, reach: 0.4 },
+  3: { beat: 0.39, strike: 1.6, throwAt: 0.15, catchAt: 0.3, spacing: 0.24, reach: 0.4 },
+  5: { beat: 0.24, strike: 2.2, throwAt: 0.05, catchAt: 0.35, spacing: 0.24, reach: 0.3 },
+  7: { beat: 0.16, strike: 2.6, throwAt: 0.15, catchAt: 0.35, spacing: 0.24, reach: 0.4 },
 };
 const BOUNCINESS = 0.9;
-/** Surfaces are named by a single digit. */
-const MAX_PANELS = 10;
+/** Surfaces are named by a single digit or letter. */
+const MAX_PANELS = 36;
 
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
@@ -61,33 +68,62 @@ export const noteOf = (surfaces: { note?: number }[], index: number): number =>
 
 export const noteName = (note: number): string => `${NAMES[note % 12]}${Math.floor(note / 12) - 1}`;
 
-export function composeSong({ notes, balls, beat = ARRANGEMENTS[balls].beat }: Song): PatternSpec {
-  const tune = notes.split(/[\s|]+/).filter(Boolean).map((n) => (n === '-' ? undefined : noteNumber(n)));
-  const scale = [...new Set(tune)].filter((n) => n !== undefined).sort((a, b) => a - b);
-  if (scale.length > MAX_PANELS) throw new PatternError(`A song can have up to ${MAX_PANELS} different notes`);
-
+export function composeSong({ notes, harmony, balls, beat = ARRANGEMENTS[balls].beat }: Song): PatternSpec {
+  const parts = [notes, ...(harmony === undefined ? [] : [harmony])].map(parseNotes);
+  if (parts.some((part) => part.length !== parts[0].length))
+    throw new PatternError(`The harmony has ${parts[1].length} beats, but the tune has ${parts[0].length}`);
   const arrangement = { ...ARRANGEMENTS[balls], beat };
-  // Low notes are on the left for whoever is watching, which is the juggler's right.
-  const panels = scale.map((note, i) => tunePanel(note, ((scale.length - 1) / 2 - i) * arrangement.spacing, balls, arrangement));
+  const { spacing, strike, throwAt, catchAt } = arrangement;
+
+  const scales = parts.map((part) => [...new Set(part)].filter((n) => n !== undefined).sort((a, b) => a - b));
+  if (scales.flat().length > MAX_PANELS) throw new PatternError(`A song can have up to ${MAX_PANELS} panels`);
+  // Whoever has the tune is on the left for whoever is watching, which is the juggler's right. So are the low notes.
+  const widths = scales.map((scale) => Math.max(MIN_WIDTH, scale.length * spacing));
+  const apart = widths.length > 1 ? (widths[0] + widths[1]) / 2 + GAP : 0;
+  const stances = parts.map((_, j) => ({ x: round(apart * (0.5 - j), 3), z: 0, facing: 0 }));
+
   // A ball is thrown a beat or two before it is heard. Begin with the end of the loop, so that the tune starts at the start.
-  const lead = Math.ceil(arrangement.strike) - 1;
-  const throws = tune.map((_, i) => {
-    const note = tune[(i + lead) % tune.length];
-    if (note === undefined) return `${balls}`;
-    const panel = scale.indexOf(note);
-    const { style, dwell } = panels[panel][i % 2 === 0 ? 'right' : 'left'];
-    return `${balls}B{${LETTERS[style]}1${panel}}D{${dwell}}`;
+  const lead = Math.ceil(strike) - 1;
+  const surfaces: SurfaceSpec[] = [];
+  const throws = parts.map((part, j) => {
+    const first = surfaces.length;
+    const panels = scales[j].map((note, i) =>
+      tunePanel(note, ((scales[j].length - 1) / 2 - i) * spacing, j * HARMONY_HEIGHT, balls, arrangement),
+    );
+    surfaces.push(...panels.map(({ surface }) => ({ ...surface, x: round(surface.x + (parts.length > 1 ? stances[j].x : 0), 3) })));
+    return part.map((_, i) => {
+      const note = part[(i + lead) % part.length];
+      if (note === undefined) return `${balls}`;
+      const panel = scales[j].indexOf(note);
+      const { style, dwell } = panels[panel][i % 2 === 0 ? 'right' : 'left'];
+      return `${balls}B{${LETTERS[style]}1${(first + panel).toString(36)}}D{${dwell}}`;
+    }).join('');
   });
   const cm = (metres: number) => Math.round(metres * 100);
   return {
     ...DEFAULT_SPEC,
-    siteswap: throws.join(''),
+    siteswap: throws.length > 1 ? `<${throws.join('|')}>` : throws[0],
     beat,
-    path: `(${cm(arrangement.catchAt)})(${cm(arrangement.throwAt)})`,
+    path: `(${cm(catchAt)})(${cm(throwAt)})`,
     startingSide: 'right',
     bounciness: BOUNCINESS,
-    surfaces: panels.map((p) => p.surface),
+    jugglers: throws.length > 1 ? stances : [],
+    surfaces,
   };
+}
+
+/** The room a juggler needs, in metres, however few notes they have. */
+const MIN_WIDTH = 1;
+
+const parseNotes = (text: string): (number | undefined)[] =>
+  text.split(/[\s|]+/).filter(Boolean).map((n) => (n === '-' ? undefined : noteNumber(n)));
+
+const round = (value: number, places: number): number => Number(value.toFixed(places));
+
+/** The same tune for someone who comes in later, and lower. As it goes round and round, it never ends. */
+export function roundOf(notes: string, { beats, semitones }: { beats: number; semitones: number }): string {
+  const part = parseNotes(notes).map((n) => (n === undefined ? '-' : noteName(n + semitones)));
+  return [...part.slice(-beats), ...part.slice(0, -beats)].join(' ');
 }
 
 const LETTERS: Record<BounceStyle, string> = { lift: 'L', hyperlift: 'HL', force: 'F', hyperforce: 'HF' };
@@ -107,7 +143,7 @@ interface Panel {
 
 const { radius, grip } = PROP_SHAPES.ball;
 
-function tunePanel(note: number, x: number, balls: number, arrangement: Arrangement): Panel {
+function tunePanel(note: number, x: number, y: number, balls: number, arrangement: Arrangement): Panel {
   const { beat, strike, throwAt, catchAt, spacing, reach } = arrangement;
   /** The two halves of a throw by the right (1) or left (-1) hand that hits a point after being held for so many beats. */
   const throwBy = (side: 1 | -1) => (point: Vec3, dwell: number) => {
@@ -119,7 +155,7 @@ function tunePanel(note: number, x: number, balls: number, arrangement: Arrangem
   const hands = [throwBy(1), throwBy(-1)];
 
   // A bounce pushes a ball straight away from the panel, so that is how it would have to face for each hand. Go in between.
-  const middle = vec(x, radius, -reach);
+  const middle = vec(x, y + radius, -reach);
   const facing = hands.map((hand) => {
     let best = { miss: Infinity, dwell: 0, normal: vec() };
     for (let dwell = MIN_DWELL; dwell < Math.min(MAX_DWELL, strike - 0.2); dwell += 0.01) {
@@ -131,10 +167,9 @@ function tunePanel(note: number, x: number, balls: number, arrangement: Arrangem
     return best;
   });
   const normal = normalize(add(facing[0].normal, facing[1].normal));
-  const round = (value: number, places: number) => Number(value.toFixed(places));
   const surface: SurfaceSpec = {
     x: round(x, 3),
-    y: 0,
+    y,
     z: -reach,
     tilt: round(Math.acos(clamp(normal.y, -1, 1)) / RADIANS, 1),
     heading: round(Math.atan2(normal.x, normal.z) / RADIANS, 1),

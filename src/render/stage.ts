@@ -84,7 +84,7 @@ function between(from: Shot, to: Shot, t: number): Shot {
 
 /** Passing, and walls the juggler faces, are best seen from the side. */
 const bestView = (pattern: Pattern): View =>
-  pattern.isRoutine ? 'front' : pattern.jugglerCount > 1 || pattern.surfaces.some((s) => s.normal.z > 0.7) ? 'side' : 'front';
+  pattern.isRoutine || pattern.isSong ? 'front' : pattern.jugglerCount > 1 || pattern.surfaces.some((s) => s.normal.z > 0.7) ? 'side' : 'front';
 
 /**
  * Owns the canvas. Give it a pattern and it draws it, only rendering when something

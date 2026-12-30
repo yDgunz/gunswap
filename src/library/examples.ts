@@ -24,7 +24,6 @@ const force = { beat: 0.26, path: '(30)(15)', surfaces: SURFACE_PRESETS.floor };
 const clubs = { props: ['club' as const], beat: 0.28 };
 
 export const EXAMPLES: ExampleGroup[] = [
-  { name: 'Songs', examples: SONG_EXAMPLES },
   {
     name: 'Three',
     examples: [
@@ -120,4 +119,5 @@ export const EXAMPLES: ExampleGroup[] = [
       }),
     ],
   },
+  { name: 'Songs', examples: SONG_EXAMPLES },
 ];
