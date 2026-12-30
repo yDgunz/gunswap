@@ -8,7 +8,7 @@ A 3D juggling animator for the web, driven by [siteswap](https://en.wikipedia.or
 - Siteswap search, a throw-by-throw builder, and random patterns to order (clubs only, bouncing, passing...)
 - Endless routines, where tricks run together, balls take to the floor, and props and a partner come and go
 - A throw diagram: drag one landing onto another and the siteswap rewrites itself
-- Light painting, and sound that plays the siteswap as music
+- Light painting, and sound: every bounce is a note, and every ball has its own
 - Links that hold the whole pattern: `?siteswap=531&beat=0.24&props=club`
 
 ## Development

@@ -63,6 +63,14 @@ main .controls { pointer-events: auto; transition: opacity 0.25s; }
 .corner button[aria-pressed='true'] { background: var(--strong); }
 .corner svg { width: 20px; height: 20px; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 2; }
 .clear { flex: 1; min-height: 0; }
+/* Remarks lie over the scene, so that it doesn't move when they come and go. */
+.remarks { position: absolute; bottom: 4px; width: 100%; display: grid; justify-items: center; gap: 2px; color: var(--soft); font-size: 13px; text-align: center; }
+.touching { pointer-events: auto; min-height: 28px; padding: 0 10px; background: none; color: inherit; }
+.touching::before {
+  content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%;
+  background: var(--error); opacity: 0.45; vertical-align: 1px; transition: opacity 0.4s, box-shadow 0.4s;
+}
+.touching[data-now]::before { opacity: 1; box-shadow: 0 0 0 4px color-mix(in srgb, var(--error) 35%, transparent); transition: none; }
 .failure { height: 100%; display: grid; place-content: center; padding: 24px; text-align: center; }
 aside { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
 .top { display: grid; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }

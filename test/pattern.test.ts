@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  countCollisions, createHandPose, createPropPose, DEFAULT_SPEC, Pattern, type PatternSpec, type Side,
+  countCollisions, createHandPose, createPropPose, DEFAULT_SPEC, Pattern, PROP_SHAPES, SURFACE_PRESETS, type PatternSpec,
+  type Side,
 } from '../src/core';
 import { distance, length } from '../src/core/vec3';
 import { EXAMPLES } from '../src/library/examples';
@@ -78,5 +79,24 @@ describe('Pattern', () => {
   it('points at the throw whose bounce is impossible', () => {
     expect(() => compile({ siteswap: '35B' })).toThrow(expect.objectContaining({ name: 'PatternError' }));
     expect(() => compile({ siteswap: '5B' })).toThrow(/Add a surface/);
+  });
+
+  it('knows when and where props bounce', () => {
+    const p = compile({ siteswap: '5B{L}3', surfaces: SURFACE_PRESETS.floor, beat: 0.3 });
+    const bounces = p.bouncesBetween(1, 1 + p.loop);
+    // One of every two throws bounces.
+    expect(bounces).toHaveLength(Math.round(p.loop / p.spec.beat / 2));
+    const pose = createPropPose();
+    for (const { time, prop, position, speed } of bounces) {
+      p.sampleProp(pose, prop, time);
+      expect(pose.position.y).toBeCloseTo(PROP_SHAPES.ball.radius, 5);
+      expect(pose.position.x).toBeCloseTo(position.x, 5);
+      expect(speed).toBeGreaterThan(2);
+    }
+    expect(compile({ siteswap: '531' }).hasBounces).toBe(false);
+  });
+
+  it.each(all.map((e) => [e.name, e.spec] as const))('props never touch in %s', (_, spec) => {
+    expect(countCollisions(new Pattern(spec))).toBe(0);
   });
 });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  DEFAULT_SPEC, Pattern, PatternError, randomPattern, SURFACE_PRESETS, type Mode, type PatternSpec, type RandomOptions,
+  DEFAULT_SPEC, findCollisions, Pattern, PatternError, randomPattern, SURFACE_PRESETS, type Mode, type PatternSpec, type RandomOptions,
 } from '../core';
 import { EXAMPLES } from '../library/examples';
 import { Stage, type Look } from '../render/stage';
@@ -11,6 +11,7 @@ import { Discover } from './Discover';
 import { Ladder } from './Ladder';
 import { Library } from './Library';
 import { fromQuery, toQuery } from './link';
+import { Touching } from './Touching';
 import { Transport } from './Transport';
 import { useFullscreen } from './useFullscreen';
 import { useIdle } from './useIdle';
@@ -112,7 +113,7 @@ export function App() {
   useEffect(() => stage?.setLook(look), [stage, look]);
   useEffect(() => stage?.setPlaying(playing), [stage, playing]);
   useEffect(() => stage?.setSpeed(speed), [stage, speed]);
-  useMusic(sound, stage, pattern, speed, playing);
+  useMusic(sound, stage, pattern, tints, speed, playing);
   // The controls go dark along with the scene.
   useEffect(() => {
     document.documentElement.toggleAttribute('data-glow', look.glow);
@@ -216,7 +217,8 @@ export function App() {
     }
   };
 
-  const summary = useMemo(() => describe(pattern), [pattern]);
+  const collisions = useMemo(() => findCollisions(pattern), [pattern]);
+  const summary = useMemo(() => describe(pattern, collisions.length), [pattern, collisions]);
 
   return (
     <div className="app" data-menu={menu || undefined} data-idle={idle || undefined}>
@@ -226,7 +228,7 @@ export function App() {
           <button type="button" onClick={surprise}>Random</button>
           <IconButton icon="diagram" label="Throw diagram" on={diagram} onClick={() => setDiagram(!diagram)} />
           <IconButton icon="glow" label="Light painting" on={look.glow} onClick={() => setLook({ glow: !look.glow })} />
-          <IconButton icon="sound" label="Sound" on={sound} onClick={() => setSound(!sound)} />
+          <IconButton icon="sound" label="Sound of bounces" on={sound} onClick={() => setSound(!sound)} />
           {fullscreen.available && (
             <IconButton
               icon={fullscreen.on ? 'leave' : 'fullscreen'}
@@ -240,6 +242,20 @@ export function App() {
         </div>
         <div className="clear" ref={clearArea}>
           {failure && <p className="failure">This browser can’t show 3D graphics. Check that WebGL is turned on.</p>}
+          <div className="remarks">
+            {stage && collisions.length > 0 && (
+              <Touching
+                {...{ stage, pattern, collisions }}
+                onShow={(time) => {
+                  setPlaying(false);
+                  stage.seek(time);
+                }}
+              />
+            )}
+            {sound && !pattern.hasBounces && (
+              <p>{act ? 'Listen out for the bounces' : 'Sound comes from bounces, and there are none here'}</p>
+            )}
+          </div>
         </div>
         {stage && (
           <Transport

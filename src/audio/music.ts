@@ -5,27 +5,23 @@ const AHEAD = 0.12;
 /** A jump in time bigger than this means someone has moved the scrubber. */
 const JUMP = 0.3;
 
-/** Major pentatonic, where nothing clashes. Each extra beat of height is the next note up. */
+/** Major pentatonic, where nothing clashes. */
 const SCALE = [0, 2, 4, 7, 9];
-const LOWEST = 130.8; // C3
-const pitch = (value: number): number =>
-  LOWEST * 2 ** (Math.floor(value / SCALE.length) + SCALE[value % SCALE.length] / 12);
+const LOWEST = 261.6; // C4
+const pitch = (step: number): number => LOWEST * 2 ** (Math.floor(step / SCALE.length) + SCALE[step % SCALE.length] / 12);
 
-interface Note {
-  value: number;
-  held: boolean;
-  pan: number;
-}
+/** A ball that hits a surface this fast, in metres per second, is as loud as they get. */
+const LOUDEST = 6;
 
-/** Plays a pattern: every catch is a note, and the higher the throw to come, the higher the note. */
+/**
+ * Plays a pattern off its surfaces: every bounce is a note. Each ball has a note of its own, so the
+ * tune is the order that they land in. Other surfaces sound an octave or two higher than the first.
+ */
 export class Music {
   private readonly context = new AudioContext();
   private readonly output: AudioNode;
-  /** What sounds on each beat of the pattern. */
-  private beats: Note[][] = [];
-  private pattern?: Pattern;
   private last = 0;
-  /** Notes before this time in the pattern have been dealt with. */
+  /** Bounces before this time in the pattern have been dealt with. */
   private done = 0;
 
   constructor() {
@@ -39,29 +35,20 @@ export class Music {
     this.output = dry;
   }
 
-  /** Call on every frame. */
-  follow(pattern: Pattern, time: number, speed: number, playing: boolean): void {
-    if (pattern !== this.pattern) {
-      const gone = this.pattern && this.last - time;
-      // The next act of a routine carries on from a whole period earlier. Anything else starts again.
-      if (gone && Math.abs(gone - this.pattern!.period) < JUMP) {
-        this.done -= this.pattern!.period;
-        this.last = time;
-      } else this.done = time;
-      this.pattern = pattern;
-      this.beats = notesOf(pattern);
-    }
+  /** Call on every frame. `labels` are what the balls are known by, if not their numbers. */
+  follow(pattern: Pattern, time: number, speed: number, playing: boolean, labels?: number[]): void {
     if (!playing || time < this.last || time - this.last > JUMP * speed) this.done = time;
     this.last = time;
     if (!playing) return;
 
-    const { beat } = pattern.spec;
     const until = time + AHEAD * speed;
-    for (let n = Math.ceil(this.done / beat); n * beat < until; n++) {
-      const at = this.context.currentTime + (n * beat - time) / speed;
-      for (const note of this.beats[n % this.beats.length]) this.play(note, at);
+    if (until <= this.done) return;
+    for (const bounce of pattern.bouncesBetween(this.done, until)) {
+      const at = this.context.currentTime + (bounce.time - time) / speed;
+      const step = (labels?.[bounce.prop] ?? bounce.prop) + SCALE.length * Math.min(2, bounce.surface);
+      this.play(pitch(step), Math.min(1, bounce.speed / LOUDEST), Math.max(-0.8, Math.min(0.8, bounce.position.x)), at);
     }
-    this.done = Math.max(this.done, until);
+    this.done = until;
   }
 
   dispose(): void {
@@ -69,14 +56,14 @@ export class Music {
   }
 
   /** Something like a marimba: a soft fundamental with a short, bright overtone. */
-  private play({ value, held, pan }: Note, at: number): void {
+  private play(frequency: number, strength: number, pan: number, at: number): void {
     const { context } = this;
     const start = Math.max(at, context.currentTime);
     const panner = new StereoPannerNode(context, { pan });
     panner.connect(this.output);
-    const loudness = held ? 0.12 : 0.42;
+    const loudness = 0.12 + 0.36 * strength;
     const partials = [
-      { ratio: 1, gain: loudness, length: 0.5 + value * 0.09 },
+      { ratio: 1, gain: loudness, length: 1.1 },
       { ratio: 3.93, gain: loudness * 0.28, length: 0.12 },
     ];
     partials.forEach(({ ratio, gain, length }, i) => {
@@ -84,24 +71,13 @@ export class Music {
       envelope.gain.setValueAtTime(0, start);
       envelope.gain.linearRampToValueAtTime(gain, start + 0.004);
       envelope.gain.exponentialRampToValueAtTime(0.0001, start + length);
-      const tone = new OscillatorNode(context, { frequency: pitch(value) * ratio });
+      const tone = new OscillatorNode(context, { frequency: frequency * ratio });
       tone.connect(envelope).connect(panner);
       tone.start(start);
       tone.stop(start + length);
       if (i === 0) tone.onended = () => panner.disconnect();
     });
   }
-}
-
-function notesOf({ schedule, jugglerCount }: Pattern): Note[][] {
-  const beats: Note[][] = Array.from({ length: schedule.period }, () => []);
-  for (const { beat, side, juggler, tosses } of schedule.visits) {
-    const hand = side === 'left' ? -0.35 : 0.35;
-    const place = jugglerCount > 1 ? (juggler / (jugglerCount - 1)) * 2 - 1 : 0;
-    for (const { spec } of tosses)
-      beats[beat].push({ value: spec.value, held: spec.held, pan: place * 0.55 + hand * (jugglerCount > 1 ? 0.5 : 1) });
-  }
-  return beats;
 }
 
 /** A small room to play in: noise that dies away. */
