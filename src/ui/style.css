@@ -43,7 +43,6 @@ button:disabled { opacity: 0.4; cursor: default; }
 button[aria-pressed='true'], button.primary { background: var(--strong); color: var(--on-strong); }
 button.quiet { min-height: 28px; padding: 0 8px; background: none; color: var(--soft); }
 
-.random { display: grid; gap: 8px; }
 .wide { width: 100%; min-height: 42px; font-weight: 600; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
@@ -57,9 +56,23 @@ main > :not(canvas) { position: relative; }
 main .controls { pointer-events: auto; transition: opacity 0.25s; }
 .app[data-idle] main .controls { opacity: 0; }
 .app[data-idle] canvas { cursor: none; }
-.corner { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding: 14px 20px 0; padding-top: max(14px, env(safe-area-inset-top)); }
+.corner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; padding: 14px 20px 0; padding-top: max(14px, env(safe-area-inset-top)); }
 .corner button { min-height: 38px; background: var(--panel); }
-.corner div { display: flex; gap: 6px; }
+.corner > div { display: flex; flex-wrap: nowrap; gap: 6px; }
+.corner > div:last-child { margin-left: auto; }
+.corner .choice { gap: 2px; background: var(--panel); }
+.corner .choice button { min-height: 32px; display: flex; align-items: center; gap: 6px; }
+.corner .choice button:not([aria-pressed='true']) { background: none; }
+.corner .choice button[aria-pressed='true'] { background: var(--strong); color: var(--on-strong); box-shadow: none; }
+.corner .choice svg { width: 15px; height: 15px; margin: 0; }
+.corner .icon { position: relative; }
+/* Says what an icon is for as soon as it is pointed at. Touch screens have no pointing. */
+@media (hover: hover) {
+  .icon[data-tip]:is(:hover, :focus-visible)::after {
+    content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: 0; z-index: 1; padding: 4px 9px;
+    border-radius: 6px; background: var(--strong); color: var(--on-strong); font-size: 13px; white-space: nowrap; pointer-events: none;
+  }
+}
 .corner .icon { width: 38px; padding: 0; }
 .corner button[aria-pressed='true'] { background: var(--strong); }
 .corner svg { width: 20px; height: 20px; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 2; }
@@ -102,6 +115,12 @@ input[aria-invalid='true'] { border-color: var(--error); }
 .score b { padding: 0 5px; }
 .score .now { background: var(--note); color: #15181e; }
 .ticker:not(.score) .now { background: var(--strong); color: var(--on-strong); }
+.title { min-height: 1.45em; text-align: center; font-size: 13px; font-weight: 600; color: var(--soft); }
+.now-playing { display: flex; align-items: center; justify-content: space-between; }
+.now-playing strong { font-size: 18px; }
+.now-playing .quiet { flex: none; }
+.choices summary { font-weight: 600; }
+.choices > :not(summary) { margin-top: 12px; }
 .caption { text-align: center; color: var(--soft); font-size: 15px; animation: arrive 0.5s; }
 .caption b { color: var(--ink); font-size: 20px; margin-right: 8px; }
 @keyframes arrive { from { opacity: 0; transform: translateY(4px); } }
@@ -183,11 +202,9 @@ input[type='range']::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
 .item[open] > :not(summary) { margin-top: 10px; }
 summary { cursor: pointer; font-size: 14px; }
 .item summary .quiet { float: right; margin-top: -4px; }
-.notation dl { display: grid; gap: 8px; font-size: 13px; }
-.notation summary + dl { margin-top: 10px; }
-.notation dt { font-family: var(--mono); overflow-wrap: anywhere; }
-.notation dd { color: var(--soft); }
-.notation summary { font-weight: 600; }
+dl.help { display: grid; gap: 8px; font-size: 13px; }
+.help dt { font-family: var(--mono); overflow-wrap: anywhere; }
+.help dd { color: var(--soft); }
 
 .lanes { display: grid; gap: 5px; }
 .lanes div { display: flex; gap: 5px; }
@@ -214,3 +231,4 @@ summary { cursor: pointer; font-size: 14px; }
   /* Smaller text would make iOS zoom in on focus. */
   input[type='text'], input[type='number'], select { font-size: 16px; }
 }
+.help.brief div { display: grid; grid-template-columns: 64px 1fr; align-items: baseline; }

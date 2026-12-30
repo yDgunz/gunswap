@@ -27,7 +27,7 @@ function columnsOf(pattern: Pattern): Column[] {
 }
 
 /** The notes of a song in the order that they are played, one juggler above the other, with their latest lit up. */
-export function Score({ stage, pattern, title }: { stage: Stage; pattern: Pattern; title?: string }) {
+export function Score({ stage, pattern }: { stage: Stage; pattern: Pattern }) {
   const strip = useRef<HTMLDivElement>(null);
   const columns = useMemo(() => columnsOf(pattern), [pattern]);
   // As many rows for each juggler as they ever play notes at once.
@@ -58,21 +58,18 @@ export function Score({ stage, pattern, title }: { stage: Stage; pattern: Patter
   }, [stage, pattern, columns]);
 
   return (
-    <div aria-hidden="true">
-      {title && <p className="caption">{title}</p>}
-      <div className="ticker score" ref={strip}>
-        {columns.map(({ notes }, i) => (
-          <span key={i}>
-            {rows.flatMap((count, j) =>
-              Array.from({ length: count }, (_, k) => {
-                const note = notes[j][k];
-                if (note === undefined) return <i key={`${j} ${k}`} />;
-                return <b key={`${j} ${k}`} data-juggler={j} style={{ '--note': noteColor(note) }}>{noteName(note).replace(/\d/, '')}</b>;
-              }),
-            )}
-          </span>
-        ))}
-      </div>
+    <div className="ticker score" ref={strip} aria-hidden="true">
+      {columns.map(({ notes }, i) => (
+        <span key={i}>
+          {rows.flatMap((count, j) =>
+            Array.from({ length: count }, (_, k) => {
+              const note = notes[j][k];
+              if (note === undefined) return <i key={`${j} ${k}`} />;
+              return <b key={`${j} ${k}`} data-juggler={j} style={{ '--note': noteColor(note) }}>{noteName(note).replace(/\d/, '')}</b>;
+            }),
+          )}
+        </span>
+      ))}
     </div>
   );
 }
