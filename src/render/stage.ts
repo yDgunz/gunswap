@@ -1,0 +1,335 @@
+import {
+  Box3, Color, DirectionalLight, HemisphereLight, Mesh, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Scene,
+  Vector3, WebGLRenderer,
+} from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createPropPose, type Pattern, type Vec3 } from '../core';
+import { Figure } from './figure';
+import { Materials } from './materials';
+import { PropMeshes } from './propMeshes';
+import { PathLines, SurfaceMeshes } from './scenery';
+import { PALETTES, SCENE_THEMES, type Palette } from './theme';
+import { Trails } from './trails';
+
+export interface Look {
+  theme: 'light' | 'dark';
+  palette: Palette;
+  figure: boolean;
+  trails: boolean;
+  paths: boolean;
+}
+
+export type View = 'front' | 'side' | 'juggler' | 'top';
+
+const FOV = 32;
+/** Closer and wider, as if standing just behind the juggler. */
+const JUGGLER_FOV = 58;
+
+/** Passing, and walls the juggler faces, are best seen from the side. */
+const bestView = (pattern: Pattern): View =>
+  pattern.jugglerCount > 1 || pattern.surfaces.some((s) => s.normal.z > 0.7) ? 'side' : 'front';
+
+/**
+ * Owns the canvas. Give it a pattern and it draws it, only rendering when something
+ * has changed: a paused scene costs nothing.
+ */
+export class Stage {
+  /** Called on each rendered frame, for controls that follow playback. */
+  onFrame?: (time: number) => void;
+
+  private speed = 1;
+  private time = 0;
+  private playing = true;
+  private pattern?: Pattern;
+  private id?: number;
+  private look: Look;
+
+  private readonly renderer: WebGLRenderer;
+  private readonly scene = new Scene();
+  private readonly camera = new PerspectiveCamera(FOV, 1, 0.05, 60);
+  private readonly controls: OrbitControls;
+  private readonly sun = new DirectionalLight('#ffffff', 2.1);
+  private readonly materials = new Materials();
+  private readonly ground = new Mesh(new PlaneGeometry(30, 30), this.materials.ground);
+  private readonly resizer: ResizeObserver;
+
+  private props?: PropMeshes;
+  private trails?: Trails;
+  private paths?: PathLines;
+  private surfaces?: SurfaceMeshes;
+  private figures: Figure[] = [];
+  private readonly pose = createPropPose();
+
+  private readonly bounds = new Box3();
+  private view: View = 'front';
+  /** Stop reframing once someone has taken hold of the camera. */
+  private framed = true;
+  private request = 0;
+  private lastFrame = 0;
+
+  constructor(private readonly canvas: HTMLCanvasElement, look: Look) {
+    this.look = look;
+    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFShadowMap;
+
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.radius = 6;
+    this.sun.shadow.bias = -0.0005;
+    this.sun.shadow.normalBias = 0.01;
+    this.ground.rotation.x = -Math.PI / 2;
+    this.ground.position.y = -0.002;
+    this.ground.receiveShadow = true;
+    this.scene.add(this.sun, this.sun.target, new HemisphereLight('#ffffff', '#8f97a6', 1.9), this.ground);
+
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.12;
+    this.controls.minDistance = 0.3;
+    this.controls.maxDistance = 25;
+    this.controls.addEventListener('change', this.invalidate);
+    this.controls.addEventListener('start', () => (this.framed = false));
+
+    this.resizer = new ResizeObserver(() => this.resize());
+    this.resizer.observe(canvas.parentElement!);
+    this.applyTheme();
+  }
+
+  /**
+   * Shows a pattern. A new `id` starts it from the beginning and reframes the camera,
+   * while the same one means that the pattern on show has been adjusted.
+   */
+  show(pattern: Pattern, id: number): void {
+    const fresh = id !== this.id;
+    this.id = id;
+    const crowdChanged = pattern.jugglerCount !== this.pattern?.jugglerCount;
+    // Keep the same point in the pattern when its timing is adjusted.
+    if (fresh) this.time = 0;
+    else if (this.pattern) this.time *= pattern.spec.beat / this.pattern.spec.beat;
+    this.pattern = pattern;
+    this.measure(pattern);
+    this.rebuild();
+    if (fresh || crowdChanged) this.setView(bestView(pattern));
+    else if (this.framed) this.frame();
+    this.invalidate();
+  }
+
+  setLook(look: Look): void {
+    this.look = look;
+    this.applyTheme();
+    this.rebuild();
+    this.invalidate();
+  }
+
+  setView(view: View): void {
+    this.view = view;
+    this.framed = true;
+    this.frame();
+    this.invalidate();
+  }
+
+  setPlaying(playing: boolean): void {
+    this.playing = playing;
+    this.lastFrame = 0;
+    this.invalidate();
+  }
+
+  setSpeed(speed: number): void {
+    this.speed = speed;
+  }
+
+  seek(time: number): void {
+    this.time = time;
+    this.invalidate();
+  }
+
+  get currentTime(): number {
+    return this.time;
+  }
+
+  dispose(): void {
+    cancelAnimationFrame(this.request);
+    this.resizer.disconnect();
+    this.controls.dispose();
+    this.clear();
+    this.ground.geometry.dispose();
+    this.materials.dispose();
+    this.sun.dispose();
+    this.renderer.dispose();
+  }
+
+  private readonly invalidate = (): void => {
+    this.request ||= requestAnimationFrame(this.render);
+  };
+
+  private readonly render = (now: number): void => {
+    this.request = 0;
+    if (this.playing) {
+      // A long gap means the tab was hidden, so carry on from where it was.
+      const elapsed = this.lastFrame ? Math.min((now - this.lastFrame) / 1000, 0.1) : 0;
+      this.time += elapsed * this.speed;
+      this.lastFrame = now;
+      this.invalidate();
+    }
+    this.controls.update();
+    this.draw();
+    this.onFrame?.(this.time);
+  };
+
+  private draw(): void {
+    const { pattern, time, pose } = this;
+    if (pattern && this.props) {
+      for (let i = 0; i < pattern.props.length; i++) {
+        pattern.sampleProp(pose, i, time);
+        this.props.setPose(i, pose);
+      }
+      for (const figure of this.figures) figure.update(time);
+      this.trails?.update(time, this.camera.position);
+    }
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private applyTheme(): void {
+    const theme = SCENE_THEMES[this.look.theme];
+    this.scene.background = new Color(theme.background);
+    this.materials.setTheme(theme);
+  }
+
+  private clear(): void {
+    for (const part of [this.props, this.trails, this.paths, this.surfaces]) {
+      if (part) this.scene.remove(part);
+      part?.dispose();
+    }
+    this.scene.remove(...this.figures);
+    this.props = this.trails = this.paths = this.surfaces = undefined;
+    this.figures = [];
+  }
+
+  private rebuild(): void {
+    const { pattern, look, materials } = this;
+    this.clear();
+    if (!pattern) return;
+    const theme = SCENE_THEMES[look.theme];
+    const colorOf = PALETTES[look.palette];
+    this.props = new PropMeshes(pattern, colorOf, materials);
+    this.surfaces = new SurfaceMeshes(pattern.surfaces, materials);
+    if (look.trails) this.trails = new Trails(pattern, colorOf, materials.trail);
+    if (look.paths) {
+      // A path shared by props of several colours is drawn in a neutral one.
+      const shared = look.palette === 'mixed' && pattern.paths.length < pattern.props.length;
+      const pathColor = (path: number) => (shared ? theme.line : colorOf(path, path));
+      this.paths = new PathLines(pattern, pathColor, materials.path);
+    }
+    if (look.figure) this.figures = pattern.frames.map((_, j) => new Figure(pattern, j, materials.figure));
+    for (const part of [this.surfaces, this.props, this.trails, this.paths, ...this.figures])
+      if (part) this.scene.add(part);
+    this.showBodies();
+  }
+
+  /** Finds the space the pattern needs, and points the light at it. */
+  private measure(pattern: Pattern): void {
+    const { bounds, pose } = this;
+    bounds.makeEmpty();
+    for (const path of pattern.paths) {
+      const steps = Math.ceil(path.duration * 24);
+      for (let i = 0; i < steps; i++) {
+        path.sampleInto(pose, (path.duration * i) / steps);
+        bounds.expandByPoint(pose.position as Vector3);
+      }
+    }
+    for (const frame of pattern.frames) {
+      for (const x of [-0.45, 0.45]) {
+        const low = frame.point({ x, y: 0.85, z: 0.35 });
+        bounds.expandByPoint(low as Vector3);
+        low.y = 1.78;
+        bounds.expandByPoint(low as Vector3);
+      }
+    }
+    for (const { center, right, up, size } of pattern.surfaces) {
+      for (const [a, b] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+        const corner = new Vector3().copy(center as Vector3);
+        corner.addScaledVector(right as Vector3, a * size * 0.8).addScaledVector(up as Vector3, b * size * 0.8);
+        bounds.expandByPoint(corner);
+      }
+    }
+    const largest = pattern.props.some((p) => p.kind === 'club') ? 0.28 : pattern.props.some((p) => p.kind === 'ring') ? 0.18 : 0.08;
+    bounds.expandByScalar(largest);
+
+    const center = bounds.getCenter(new Vector3());
+    const reach = bounds.getSize(new Vector3()).length() / 2 + 0.3;
+    this.sun.target.position.copy(center);
+    this.sun.position.copy(center).add(new Vector3(-0.16, 1, -0.24).multiplyScalar(reach + 4));
+    const { camera } = this.sun.shadow;
+    camera.left = camera.bottom = -reach;
+    camera.right = camera.top = reach;
+    camera.near = 0.5;
+    camera.far = reach * 2 + center.y + 6;
+    camera.updateProjectionMatrix();
+  }
+
+  /** Puts the camera where the whole pattern is in view. */
+  private frame(): void {
+    if (!this.pattern || this.bounds.isEmpty()) return;
+    const { camera, controls, bounds, view } = this;
+    const center = bounds.getCenter(new Vector3());
+    const [first] = this.pattern.frames;
+    // Look down on a group, so that nobody stands in front of anyone else.
+    const height = this.pattern.jugglerCount > 2 ? 0.55 : 0.16;
+    const directions: Record<View, Vec3> = {
+      front: { x: 0.12, y: 0.1, z: -1 },
+      side: { x: 1, y: height, z: -0.18 },
+      juggler: first.direction({ x: 0, y: 0.12, z: 1 }),
+      top: { x: 0, y: 1, z: 0.001 },
+    };
+    const direction = new Vector3().copy(directions[view] as Vector3).normalize();
+    camera.fov = view === 'juggler' ? JUGGLER_FOV : FOV;
+    controls.target.copy(center);
+    camera.position.copy(center).add(direction);
+    camera.lookAt(center);
+    camera.updateMatrixWorld();
+    camera.position.addScaledVector(direction, this.fitDistance(center, direction) - 1);
+    camera.updateProjectionMatrix();
+    controls.update();
+    this.showBodies();
+  }
+
+  /** From the juggler's own view, their body would hide the pattern. */
+  private showBodies(): void {
+    this.figures.forEach((figure, i) => (figure.body.visible = this.view !== 'juggler' || i > 0));
+  }
+
+  /** How far back along `direction` every corner of the bounds comes into view. */
+  private fitDistance(center: Vector3, direction: Vector3): number {
+    const { camera, bounds } = this;
+    const right = new Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    const up = new Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+    const tangent = Math.tan((camera.fov * Math.PI) / 360);
+    let distance = 0;
+    for (let i = 0; i < 8; i++) {
+      const corner = new Vector3(
+        i & 1 ? bounds.max.x : bounds.min.x,
+        i & 2 ? bounds.max.y : bounds.min.y,
+        i & 4 ? bounds.max.z : bounds.min.z,
+      ).sub(center);
+      const needed = Math.max(
+        Math.abs(corner.dot(up)) / tangent,
+        Math.abs(corner.dot(right)) / (tangent * camera.aspect),
+      );
+      distance = Math.max(distance, needed + corner.dot(direction));
+    }
+    return distance * 1.06;
+  }
+
+  private resize(): void {
+    const { clientWidth: width, clientHeight: height } = this.canvas.parentElement!;
+    if (!width || !height) return;
+    this.renderer.setSize(width, height, false);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    if (this.framed) this.frame();
+    // Resizing clears the canvas, so draw now instead of flashing blank until the next frame.
+    this.draw();
+  }
+}

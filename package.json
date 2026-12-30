@@ -1,52 +1,27 @@
 {
   "name": "gunswap",
-  "version": "2.0.0",
-  "homepage": "http://ydgunz.github.io/gunswap",
+  "version": "3.0.0",
   "private": true,
-  "dependencies": {
-    "@tlaukkan/tsm": "^0.8.5",
-    "@types/jest": "24.0.15",
-    "@types/js-yaml": "^3.12.1",
-    "@types/node": "12.6.8",
-    "@types/query-string": "^6.3.0",
-    "@types/react": "16.8.23",
-    "@types/react-dom": "16.8.5",
-    "ccapture.js": "github:aceslowman/ccapture.js#npm-fix",
-    "gh-pages": "^2.1.1",
-    "gif-writer": "^0.9.3",
-    "gif.js": "^0.2.0",
-    "gifken": "^2.0.0",
-    "js-yaml": "^3.13.1",
-    "lzutf8": "^0.5.5",
-    "office-ui-fabric-react": "^7.24.0",
-    "query-string": "^6.8.3",
-    "react": "^16.8.6",
-    "react-dom": "^16.8.6",
-    "react-scripts": "3.0.1",
-    "three": "^0.110.0",
-    "typescript": "^3.7.2"
-  },
+  "type": "module",
   "scripts": {
-    "start": "react-scripts start",
-    "build": "react-scripts build",
-    "test": "react-scripts test",
-    "eject": "react-scripts eject",
-    "predeploy": "npm run build",
-    "deploy": "gh-pages -d build"
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
   },
-  "eslintConfig": {
-    "extends": "react-app"
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.188.0"
   },
-  "browserslist": {
-    "production": [
-      ">0.2%",
-      "not dead",
-      "not op_mini all"
-    ],
-    "development": [
-      "last 1 chrome version",
-      "last 1 firefox version",
-      "last 1 safari version"
-    ]
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   }
 }
