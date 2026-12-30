@@ -36,7 +36,7 @@ export class PathLines extends Group {
 
 /** The squares that props bounce off. */
 export class SurfaceMeshes extends Group {
-  constructor(surfaces: Surface[], materials: Materials) {
+  constructor(surfaces: Surface[], private readonly materials: Materials) {
     super();
     for (const { center, right, up, normal, size } of surfaces) {
       const square = new Mesh(new PlaneGeometry(size * 2, size * 2), materials.surface);
@@ -57,6 +57,12 @@ export class SurfaceMeshes extends Group {
       );
       this.add(holder);
     }
+  }
+
+  /** Fades them out while there is nothing to bounce on them. */
+  setPresence(presence: number): void {
+    this.visible = presence > 0;
+    this.materials.fadeSurfaces(presence);
   }
 
   dispose(): void {

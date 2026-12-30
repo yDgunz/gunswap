@@ -25,6 +25,9 @@ interface Arm {
   hand: Mesh;
 }
 
+/** How far away jugglers come from, in metres. */
+const STEP_BACK = 1.5;
+
 /** A simple juggler: head, torso, and arms that reach for wherever the pattern puts the hands. */
 export class Figure extends Group {
   /** Head and torso, without the arms. */
@@ -39,7 +42,7 @@ export class Figure extends Group {
   private readonly right = new Vector3();
   private readonly back = new Vector3();
 
-  constructor(private readonly pattern: Pattern, private readonly juggler: number, material: Material) {
+  constructor(private readonly pattern: Pattern, private readonly juggler: number, private readonly material: Material) {
     super();
     const frame = pattern.frames[juggler];
     const head = mesh(HEAD, material);
@@ -65,6 +68,12 @@ export class Figure extends Group {
 
   update(time: number): void {
     const frame = this.pattern.frames[this.juggler];
+    // Step back into the dark to leave, and out of it to join in.
+    const presence = this.pattern.jugglerPresence(this.juggler, time);
+    this.visible = presence > 0;
+    if (!this.visible) return;
+    if (this.material.transparent) this.material.opacity = presence;
+    this.position.copy(frame.direction({ x: 0, y: 0, z: STEP_BACK * (1 - presence) ** 2 }) as Vector3);
     for (const arm of this.arms) {
       this.pattern.sampleHand(this.pose, this.juggler, arm.side, time);
       this.placeHand(arm.hand, this.pose);

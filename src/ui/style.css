@@ -90,6 +90,10 @@ input[aria-invalid='true'] { border-color: var(--error); }
 .ticker { text-align: center; color: var(--soft); font-size: 17px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
 .ticker b { font-weight: inherit; padding: 1px 2px; border-radius: 4px; }
 .ticker .now { background: var(--strong); color: var(--on-strong); }
+.caption { text-align: center; color: var(--soft); font-size: 15px; animation: arrive 0.5s; }
+.caption b { color: var(--ink); font-size: 20px; margin-right: 8px; }
+@keyframes arrive { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .caption { animation: none; } }
 /* The throw diagram */
 .ladder { max-width: 1100px; width: 100%; margin: 0 auto; }
 .ladder p { min-height: 1.5em; text-align: center; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -98,6 +102,7 @@ input[aria-invalid='true'] { border-color: var(--error); }
 .ladder svg[data-dragging] { cursor: grabbing; }
 .arc { fill: none; stroke-width: 2; opacity: 0.35; }
 .arc.live { opacity: 1; stroke-width: 2.5; }
+.arc[data-loose] { stroke-dasharray: 3 4; }
 [data-dragging] .arc { opacity: 0.18; }
 .arc.held, .arc.swapped { opacity: 1 !important; stroke-width: 3.5; }
 .dot { fill: var(--soft); }

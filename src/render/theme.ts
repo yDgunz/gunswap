@@ -1,3 +1,5 @@
+import type { Pattern } from '../core';
+
 export interface SceneTheme {
   background: string;
   figure: string;
@@ -33,7 +35,7 @@ export const SCENE_THEMES: Record<'light' | 'dark' | 'glow', SceneTheme> = {
 const MIXED = ['#e5484d', '#ffb224', '#2f7df6', '#12a594', '#8e4ec6', '#f76b15', '#e93d82', '#0ea5e9', '#65a30d'];
 
 /** Ways to colour the props. "Path" gives props that follow one another the same colour. */
-export const PALETTES = {
+const PALETTES = {
   mixed: (prop: number, _path: number) => MIXED[prop % MIXED.length],
   path: (_prop: number, path: number) => MIXED[path % MIXED.length],
   red: () => '#e5484d',
@@ -43,3 +45,11 @@ export const PALETTES = {
 };
 
 export type Palette = keyof typeof PALETTES;
+
+/** A colour for each prop. In a routine they are chosen by `tints`, since paths change all the time. */
+export const colorsOf = (pattern: Pattern, palette: Palette, tints?: number[]): string[] =>
+  pattern.props.map(({ orbit }, i) => PALETTES[palette](tints?.[i] ?? i, tints?.[i] ?? orbit));
+
+/** A colour for a whole path, which has to be neutral if props of several colours share it. */
+export const pathColor = (palette: Palette, path: number): string | undefined =>
+  palette === 'mixed' ? undefined : PALETTES[palette](path, path);

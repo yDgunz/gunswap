@@ -9,6 +9,8 @@ const ROWS: [string, string][] = [
   ['5B', 'Bounce off surface 0, by the gentlest throw that fits.'],
   ['5B{HL}', 'L lift, F force, HL hyperlift or HF hyperforce.'],
   ['7B{201}', '2 bounces: surface 0, then surface 1.'],
+  ['5O', 'Thrown up and out of the pattern.'],
+  ['4I', 'A new prop drops in, and is thrown as a 4. As many have to come in as go out.'],
   ['3S{2}', 'Turns in the air, for clubs.'],
   ['3D{.5}', 'Beats in the hand before this throw.'],
   ['3C{C}T{P}', 'Catch and throw as a claw (C) or penguin (P).'],
@@ -18,6 +20,7 @@ const PATHS: [string, string][] = [
   ['(30)(10)', 'Catch 30 cm out from the middle, throw from 10.'],
   ['(30,5,-10)', 'Out, up and back, in cm.'],
   ['(30)(10).(10)(30)', 'Take turns between two paths.'],
+  ['(30)(10)*8', 'The same path for 8 throws.'],
   ['(30)(10)e(20,-10)', 'After e, where the empty hand goes.'],
   ['(30)(10)|(10)(30)', 'A path for each juggler.'],
 ];
@@ -25,6 +28,7 @@ const PATHS: [string, string][] = [
 const KEYS: [string, string][] = [
   ['Space', 'Play or pause.'],
   ['← →', 'Go back or forward one beat.'],
+  ['E', 'Endless routine.'],
   ['R', 'Random pattern.'],
   ['M', 'Open or close the menu.'],
   ['D', 'Throw diagram.'],

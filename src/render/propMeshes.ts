@@ -37,7 +37,6 @@ function lathe(profile: [number, number][], segments: number, smooth = false): B
 }
 
 const Y = new Vector3(0, 1, 0);
-const ONE = new Vector3(1, 1, 1);
 
 /** Draws every prop of a pattern with a single draw call for each kind of part. */
 export class PropMeshes extends Group {
@@ -45,8 +44,9 @@ export class PropMeshes extends Group {
   private readonly slots: { meshes: InstancedMesh[]; index: number }[] = [];
   private readonly placement = new Matrix4();
   private readonly turn = new Quaternion();
+  private readonly size = new Vector3();
 
-  constructor(pattern: Pattern, colorOf: (prop: number, path: number) => string, materials: Materials, lit = false) {
+  constructor(pattern: Pattern, colors: string[], materials: Materials, lit = false) {
     super();
     const body = lit ? materials.lamp : materials.prop;
     const kinds = new Set(pattern.props.map((p) => p.kind));
@@ -65,19 +65,20 @@ export class PropMeshes extends Group {
     }
     const used = new Map<PropKind, number>();
     const color = new Color();
-    pattern.props.forEach(({ kind, orbit }, i) => {
+    pattern.props.forEach(({ kind }, i) => {
       const index = used.get(kind) ?? 0;
       used.set(kind, index + 1);
       const slot = { meshes: meshes.get(kind)!, index };
       this.slots.push(slot);
-      for (const mesh of slot.meshes) if (mesh.userData.tinted) mesh.setColorAt(index, color.set(colorOf(i, orbit)));
+      for (const mesh of slot.meshes) if (mesh.userData.tinted) mesh.setColorAt(index, color.set(colors[i]));
     });
   }
 
   setPose(prop: number, pose: PropPose): void {
     const { meshes, index } = this.slots[prop];
     this.turn.setFromUnitVectors(Y, pose.axis as Vector3);
-    this.placement.compose(pose.position as Vector3, this.turn, ONE);
+    // Props shrink into the distance as they leave.
+    this.placement.compose(pose.position as Vector3, this.turn, this.size.setScalar(pose.presence));
     for (const mesh of meshes) {
       mesh.setMatrixAt(index, this.placement);
       mesh.instanceMatrix.needsUpdate = true;

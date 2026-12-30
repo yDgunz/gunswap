@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  DEFAULT_SPEC, Pattern, PatternError, randomPattern, randomRoutine, SURFACE_PRESETS, type Mode, type PatternSpec, type RandomOptions,
+  DEFAULT_SPEC, Pattern, PatternError, randomPattern, SURFACE_PRESETS, type Mode, type PatternSpec, type RandomOptions,
 } from '../core';
 import { EXAMPLES } from '../library/examples';
 import { Stage, type Look } from '../render/stage';
 import { Adjust } from './Adjust';
+import { Caption } from './Caption';
 import { describe } from './describe';
 import { Discover } from './Discover';
 import { Ladder } from './Ladder';
@@ -14,6 +15,7 @@ import { Transport } from './Transport';
 import { useFullscreen } from './useFullscreen';
 import { useIdle } from './useIdle';
 import { useMusic } from './useMusic';
+import { startRoutine, useRoutine, type Performance } from './useRoutine';
 import { useShortcuts } from './useShortcuts';
 import { useStored } from './useStored';
 
@@ -23,7 +25,7 @@ const TABS: [Tab, string][] = [['patterns', 'Patterns'], ['adjust', 'Adjust'], [
 const FIRST = EXAMPLES[0].examples[0].spec;
 /** Real juggling is too quick to follow, so start at half speed. */
 const DEFAULT_SPEED = 0.5;
-const DEFAULT_LOOK: Omit<Look, 'theme'> = { palette: 'mixed', figure: true, trails: true, paths: false, glow: false };
+const DEFAULT_LOOK: Omit<Look, 'theme'> = { palette: 'mixed', figure: true, trails: true, paths: false, glow: true };
 
 type Compiled = { pattern: Pattern } | { error: PatternError };
 
@@ -36,23 +38,25 @@ function compile(spec: PatternSpec): Compiled {
   }
 }
 
-/** Keeps the pattern in the address bar. Embedded pages may not be allowed to, and can do without. */
-function remember(how: 'pushState' | 'replaceState', spec: PatternSpec): void {
+/** Keeps the pattern in the address bar, or nothing for a routine. Embedded pages may not be allowed to, and can do without. */
+function remember(how: 'pushState' | 'replaceState', spec?: PatternSpec): void {
   try {
-    history[how](null, '', toQuery(spec));
+    history[how](null, '', spec ? toQuery(spec) : location.pathname);
   } catch {
     // The pattern still plays. It just can't be bookmarked.
   }
 }
 
 export function App() {
-  const [spec, setSpec] = useState(() => fromQuery(location.search) ?? FIRST);
+  const [random, setRandom] = useStored<RandomOptions>('random', {});
+  // Without a pattern in the address, put on a show. This is its current act, until a pattern is opened.
+  const [act, setAct] = useState(() => (fromQuery(location.search) ? undefined : startRoutine(random)));
+  const [spec, setSpec] = useState(() => act?.spec ?? fromQuery(location.search)!);
   // Counts the patterns that have been opened, as opposed to adjusted. Each one gets a fresh start.
   const [opened, setOpened] = useState(0);
   // The pattern has the whole window to itself until the menu is asked for.
   const [menu, setMenu] = useState(false);
   const [tab, setTab] = useState<Tab>('patterns');
-  const [random, setRandom] = useStored<RandomOptions>('random', {});
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useStored('speed', DEFAULT_SPEED);
   const [look, setLook] = useLook();
@@ -66,6 +70,9 @@ export function App() {
   const last = useRef<Pattern>(undefined);
   if ('pattern' in compiled) last.current = compiled.pattern;
   const pattern = (last.current ??= new Pattern(FIRST));
+
+  const latestRandom = useRef(random);
+  latestRandom.current = random;
 
   const fullscreen = useFullscreen();
   const idle = useIdle(playing && !menu);
@@ -89,7 +96,19 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => stage?.show(pattern, opened), [stage, pattern, opened]);
+  const { turn, tints, handover = 0 } = act ?? {};
+  const start = handover * pattern.spec.beat;
+  useEffect(
+    () => stage?.show(pattern, { id: opened, turn, tints, start }),
+    // The start depends on the pattern, so there is no need to watch it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [stage, pattern, opened, turn, tints],
+  );
+  const perform = useCallback((next: Performance) => {
+    setAct(next);
+    setSpec(next.spec);
+  }, []);
+  useRoutine(stage, pattern, act, perform);
   useEffect(() => stage?.setLook(look), [stage, look]);
   useEffect(() => stage?.setPlaying(playing), [stage, playing]);
   useEffect(() => stage?.setSpeed(speed), [stage, speed]);
@@ -100,34 +119,50 @@ export function App() {
   }, [look.glow]);
 
   useEffect(() => {
-    document.title = `${pattern.spec.siteswap} · Gunswap`;
-  }, [pattern]);
+    document.title = `${act ? 'Endless routine' : pattern.spec.siteswap} · Gunswap`;
+  }, [pattern, act]);
 
   /** Opens a pattern, so that the back button returns to the one before. */
   const load = useCallback((next: PatternSpec) => {
     remember('pushState', next);
+    setAct(undefined);
     setSpec(next);
     setOpened((n) => n + 1);
     setPlaying(true);
   }, []);
 
-  const adjust = useCallback((change: Partial<PatternSpec>) => setSpec((s) => ({ ...s, ...change })), []);
+  const routine = () => {
+    remember('pushState');
+    perform(startRoutine(random));
+    setOpened((n) => n + 1);
+    setPlaying(true);
+  };
+
+  /** Changes the pattern in place. An act of a routine becomes a pattern like any other. */
+  const adjust = useCallback((change: Partial<PatternSpec>) => {
+    setAct(undefined);
+    setSpec((s) => ({ ...s, ...change }));
+  }, []);
 
   useEffect(() => {
     // Sliders change the pattern many times a second, and browsers limit how often the address can.
-    if (error) return;
+    if (error || act) return;
     const timer = setTimeout(() => remember('replaceState', spec), 250);
     return () => clearTimeout(timer);
-  }, [spec, error]);
+  }, [spec, error, act]);
 
   useEffect(() => {
     const back = () => {
-      setSpec(fromQuery(location.search) ?? FIRST);
+      const next = fromQuery(location.search);
+      if (next) {
+        setAct(undefined);
+        setSpec(next);
+      } else perform(startRoutine(latestRandom.current));
       setOpened((n) => n + 1);
     };
     addEventListener('popstate', back);
     return () => removeEventListener('popstate', back);
-  }, []);
+  }, [perform]);
 
   const type = (siteswap: string) => {
     const change: Partial<PatternSpec> = { siteswap };
@@ -143,6 +178,7 @@ export function App() {
     const next = siteswaps.map((siteswap) => ({ ...spec, siteswap })).find((s) => 'pattern' in compile(s));
     if (!next) return;
     remember('pushState', next);
+    setAct(undefined);
     setSpec(next);
   };
 
@@ -161,6 +197,7 @@ export function App() {
     arrowleft: () => step(-1),
     arrowright: () => step(1),
     r: surprise,
+    e: routine,
     m: () => setMenu(!menu),
     d: () => setDiagram(!diagram),
     l: () => setLook({ glow: !look.glow }),
@@ -207,7 +244,8 @@ export function App() {
         {stage && (
           <Transport
             {...{ stage, pattern, playing, speed }}
-            diagram={diagram ? <Ladder {...{ stage, pattern }} palette={look.palette} onEdit={edit} /> : undefined}
+            diagram={diagram ? <Ladder {...{ stage, pattern }} palette={look.palette} tints={tints} onEdit={edit} /> : undefined}
+            caption={act && <Caption {...{ stage, pattern, act }} />}
             onPlaying={setPlaying}
             onSpeed={setSpeed}
           />
@@ -254,7 +292,7 @@ export function App() {
             {...{ spec, random }}
             onLoad={load}
             onRandom={surprise}
-            onRoutine={() => load(randomRoutine(random))}
+            onRoutine={routine}
             onRandomOptions={setRandom}
           />
         </div>
@@ -287,7 +325,7 @@ function IconButton({ icon, label, on, onClick }: { icon: keyof typeof ICONS; la
 
 /** How the scene looks: remembered between visits, and following the system's light or dark theme. */
 function useLook(): [Look, (change: Partial<Look>) => void] {
-  const [choices, setChoices] = useStored<Partial<typeof DEFAULT_LOOK>>('look', {});
+  const [choices, setChoices] = useStored<Partial<typeof DEFAULT_LOOK>>('scene', {});
   const [dark, setDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches);
   useEffect(() => {
     const query = matchMedia('(prefers-color-scheme: dark)');

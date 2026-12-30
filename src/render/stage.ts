@@ -5,10 +5,11 @@ import {
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createPropPose, type Pattern, type Vec3 } from '../core';
 import { Figure } from './figure';
+import { expandByJuggler, Framing } from './framing';
 import { Materials } from './materials';
 import { PropMeshes } from './propMeshes';
 import { PathLines, SurfaceMeshes } from './scenery';
-import { PALETTES, SCENE_THEMES, type Palette, type SceneTheme } from './theme';
+import { colorsOf, pathColor, SCENE_THEMES, type Palette, type SceneTheme } from './theme';
 import { LightTrails } from './lightTrails';
 import { Trails } from './trails';
 
@@ -22,6 +23,18 @@ export interface Look {
   glow: boolean;
 }
 
+/** How to put a pattern on show. */
+export interface Cue {
+  /** A new one starts the pattern afresh and reframes the camera, while the same one means it has been adjusted. */
+  id: number;
+  /** In a routine, goes up with each act. An act takes over from the last without a pause. */
+  turn?: number;
+  /** Where to start, in seconds. Acts take over from each other here. */
+  start?: number;
+  /** Which colour each prop has, if not simply the next. */
+  tints?: number[];
+}
+
 export type View = 'front' | 'side' | 'juggler' | 'top';
 
 const FOV = 32;
@@ -30,6 +43,12 @@ const JUGGLER_FOV = 58;
 
 /** How long the camera takes to move between views, in milliseconds. */
 const GLIDE_TIME = 600;
+/** How far the camera wanders to either side during a routine, in radians. */
+const DRIFT = 0.4;
+/** Where to see two people facing each other, and the shape of what they are doing. */
+const BESIDE = new Vector3(1, 0.3, -0.45);
+const UP = new Vector3(0, 1, 0);
+const STILL = matchMedia('(prefers-reduced-motion: reduce)');
 
 /** Where the camera is: what it looks at, and which way and how far it stands back from that. */
 interface Shot {
@@ -63,7 +82,7 @@ function between(from: Shot, to: Shot, t: number): Shot {
 
 /** Passing, and walls the juggler faces, are best seen from the side. */
 const bestView = (pattern: Pattern): View =>
-  pattern.jugglerCount > 1 || pattern.surfaces.some((s) => s.normal.z > 0.7) ? 'side' : 'front';
+  pattern.isRoutine ? 'front' : pattern.jugglerCount > 1 || pattern.surfaces.some((s) => s.normal.z > 0.7) ? 'side' : 'front';
 
 /**
  * Owns the canvas. Give it a pattern and it draws it, only rendering when something
@@ -80,7 +99,7 @@ export class Stage {
   private time = 0;
   private playing = true;
   private pattern?: Pattern;
-  private id?: number;
+  private cue?: Cue;
   private look: Look;
 
   private readonly renderer: WebGLRenderer;
@@ -101,6 +120,8 @@ export class Stage {
   private readonly pose = createPropPose();
 
   private readonly bounds = new Box3();
+  /** In a routine, the camera follows the action. */
+  private framing?: Framing;
   private view: View = 'front';
   /** Stop reframing once someone has taken hold of the camera. */
   private framed = true;
@@ -145,16 +166,15 @@ export class Stage {
     this.applyTheme();
   }
 
-  /**
-   * Shows a pattern. A new `id` starts it from the beginning and reframes the camera,
-   * while the same one means that the pattern on show has been adjusted.
-   */
-  show(pattern: Pattern, id: number): void {
-    const fresh = id !== this.id;
-    this.id = id;
-    const crowdChanged = pattern.jugglerCount !== this.pattern?.jugglerCount;
+  show(pattern: Pattern, cue: Cue): void {
+    const fresh = cue.id !== this.cue?.id;
+    const nextAct = !fresh && cue.turn !== undefined && cue.turn !== this.cue?.turn;
+    this.cue = cue;
+    const crowdChanged = !nextAct && pattern.jugglerCount !== this.pattern?.jugglerCount;
     // Keep the same point in the pattern when its timing is adjusted.
-    if (fresh) this.time = 0;
+    const start = cue.start ?? 0;
+    if (fresh) this.time = start;
+    else if (nextAct && this.pattern) this.time = start + ((this.time - start) % this.pattern.period);
     else if (this.pattern) this.time *= pattern.spec.beat / this.pattern.spec.beat;
     this.pattern = pattern;
     this.measure(pattern);
@@ -174,6 +194,7 @@ export class Stage {
   setView(view: View): void {
     this.view = view;
     this.framed = true;
+    this.glide = undefined;
     this.frame();
     this.invalidate();
     this.onView?.(view);
@@ -183,7 +204,7 @@ export class Stage {
   glideTo(view: View): void {
     const from = this.shot();
     this.setView(view);
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (STILL.matches) return;
     this.glide = { from, to: this.shot(), start: performance.now() };
     this.setShot(from);
     this.showBodies();
@@ -220,12 +241,12 @@ export class Stage {
   step(beats: 1 | -1): void {
     if (!this.pattern) return;
     const { beat } = this.pattern.spec;
-    const { loop } = this.pattern;
+    const { span } = this.pattern;
     // Land just inside the beat, so that rounding can't put it in the one before.
     const nudge = beat * 1e-4;
     const now = this.time / beat;
     const next = beats > 0 ? Math.floor(now + 1e-6) + 1 : Math.ceil(now - 1e-3) - 1;
-    this.seek(((next * beat + loop) % loop) + nudge);
+    this.seek(((next * beat + span) % span) + nudge);
   }
 
   get currentTime(): number {
@@ -256,6 +277,7 @@ export class Stage {
       this.lastFrame = now;
       this.invalidate();
     }
+    if (this.framed && this.framing) this.frame();
     this.advanceGlide(now);
     this.controls.update();
     this.draw();
@@ -277,7 +299,9 @@ export class Stage {
 
   private advanceGlide(now: number): void {
     if (!this.glide) return;
-    const { from, to, start } = this.glide;
+    const { from, start } = this.glide;
+    // A routine may have moved on in the meantime.
+    const to = this.framing ? this.shot() : this.glide.to;
     const t = Math.min(1, Math.max(0, (now - start) / GLIDE_TIME));
     this.setShot(between(from, to, t * t * (3 - 2 * t)));
     if (t === 1) {
@@ -295,6 +319,7 @@ export class Stage {
         this.props.setPose(i, pose);
       }
       for (const figure of this.figures) figure.update(time);
+      this.surfaces?.setPresence(pattern.bouncing(time));
       this.trails?.update(time, this.camera.position, this.canvas.height);
     }
     this.fill.position.copy(this.camera.position);
@@ -327,20 +352,21 @@ export class Stage {
     this.clear();
     if (!pattern) return;
     const { theme } = this;
-    const colorOf = PALETTES[look.palette];
-    this.props = new PropMeshes(pattern, colorOf, materials, look.glow);
+    const colors = colorsOf(pattern, look.palette, this.cue?.tints);
+    this.props = new PropMeshes(pattern, colors, materials, look.glow);
     this.surfaces = new SurfaceMeshes(pattern.surfaces, materials);
     // Shadows are for judging where props meet a surface, so there are none without one.
     this.sun.castShadow = pattern.surfaces.length > 0;
-    if (look.glow) this.trails = new LightTrails(pattern, colorOf);
-    else if (look.trails) this.trails = new Trails(pattern, colorOf, materials.trail);
-    if (look.paths) {
+    if (look.glow) this.trails = new LightTrails(pattern, colors);
+    else if (look.trails) this.trails = new Trails(pattern, colors, materials.trail);
+    // There would be far too many of them in a routine.
+    if (look.paths && !pattern.isRoutine) {
       // A path shared by props of several colours is drawn in a neutral one.
-      const shared = look.palette === 'mixed' && pattern.paths.length < pattern.props.length;
-      const pathColor = (path: number) => (shared ? theme.line : colorOf(path, path));
-      this.paths = new PathLines(pattern, pathColor, materials.path);
+      const shared = pattern.paths.length < pattern.props.length;
+      const colorOf = (path: number) => (shared && pathColor(look.palette, path)) || (shared ? theme.line : colors[path]);
+      this.paths = new PathLines(pattern, colorOf, materials.path);
     }
-    if (look.figure) this.figures = pattern.frames.map((_, j) => new Figure(pattern, j, materials.figure));
+    if (look.figure) this.figures = pattern.frames.map((_, j) => new Figure(pattern, j, pattern.isRoutine && j > 0 ? materials.visitor : materials.figure));
     for (const part of [this.surfaces, this.props, this.trails, this.paths, ...this.figures])
       if (part) this.scene.add(part);
     this.showBodies();
@@ -354,17 +380,10 @@ export class Stage {
       const steps = Math.ceil(path.duration * 24);
       for (let i = 0; i < steps; i++) {
         path.sampleInto(pose, (path.duration * i) / steps);
-        bounds.expandByPoint(pose.position as Vector3);
+        if (pose.presence === 1) bounds.expandByPoint(pose.position as Vector3);
       }
     }
-    for (const frame of pattern.frames) {
-      for (const x of [-0.45, 0.45]) {
-        const low = frame.point({ x, y: 0.85, z: 0.35 });
-        bounds.expandByPoint(low as Vector3);
-        low.y = 1.78;
-        bounds.expandByPoint(low as Vector3);
-      }
-    }
+    for (const frame of pattern.frames) expandByJuggler(bounds, frame);
     for (const { center, right, up, size } of pattern.surfaces) {
       for (const [a, b] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
         const corner = new Vector3().copy(center as Vector3);
@@ -374,6 +393,7 @@ export class Stage {
     }
     const largest = pattern.props.some((p) => p.kind === 'club') ? 0.2 : pattern.props.some((p) => p.kind === 'ring') ? 0.16 : 0.08;
     bounds.expandByScalar(largest);
+    this.framing = pattern.isRoutine ? new Framing(pattern, largest) : undefined;
 
     const center = bounds.getCenter(new Vector3());
     const reach = bounds.getSize(new Vector3()).length() / 2 + 0.3;
@@ -391,7 +411,7 @@ export class Stage {
   private frame(): void {
     if (!this.pattern || this.bounds.isEmpty()) return;
     const { camera, controls, bounds, view } = this;
-    this.glide = undefined;
+    const company = this.framing?.sampleInto(bounds, this.time) ?? 0;
     const center = bounds.getCenter(new Vector3());
     const [first] = this.pattern.frames;
     // Look down on a group, so that nobody stands in front of anyone else.
@@ -402,7 +422,12 @@ export class Stage {
       juggler: first.direction({ x: 0, y: 0.12, z: 1 }),
       top: { x: 0, y: 1, z: 0.001 },
     };
-    const direction = new Vector3().copy(directions[view] as Vector3).normalize();
+    const direction = new Vector3().copy(directions[view] as Vector3);
+    if (this.framing && view === 'front') {
+      // Go round towards the side when someone is standing in front, and wander a little.
+      direction.lerp(BESIDE, company).applyAxisAngle(UP, this.drift());
+    }
+    direction.normalize();
     camera.fov = view === 'juggler' ? JUGGLER_FOV : FOV;
     controls.target.copy(center);
     camera.position.copy(center).add(direction);
@@ -412,6 +437,13 @@ export class Stage {
     camera.updateProjectionMatrix();
     controls.update();
     this.showBodies();
+  }
+
+  /** How far round the camera has wandered, in radians. Acts take over from each other where there is none. */
+  private drift(): number {
+    if (!this.pattern || STILL.matches) return 0;
+    const turn = (this.time - (this.cue?.start ?? 0)) / this.pattern.period;
+    return DRIFT * Math.sin(turn * 2 * Math.PI * 3);
   }
 
   /** From the juggler's own view, their body would hide the pattern. It stays until the camera gets there. */

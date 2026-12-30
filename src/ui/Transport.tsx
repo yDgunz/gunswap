@@ -9,6 +9,8 @@ interface Props {
   speed: number;
   /** Takes the place of the siteswap above the scrubber. */
   diagram?: ReactNode;
+  /** For a routine, says what is going on instead of spelling it all out. */
+  caption?: ReactNode;
   onPlaying: (playing: boolean) => void;
   onSpeed: (speed: number) => void;
 }
@@ -20,7 +22,7 @@ const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2];
  * Playback controls. The scrubber and the highlighted throw follow every frame, so
  * they are updated directly instead of through React.
  */
-export function Transport({ stage, pattern, playing, speed, diagram, onPlaying, onSpeed }: Props) {
+export function Transport({ stage, pattern, playing, speed, diagram, caption, onPlaying, onSpeed }: Props) {
   const scrubber = useRef<HTMLInputElement>(null);
   const ticker = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState(stage.currentView);
@@ -33,7 +35,7 @@ export function Transport({ stage, pattern, playing, speed, diagram, onPlaying, 
     };
   }, [stage]);
 
-  const ticking = !diagram;
+  const ticking = !diagram && !caption;
   useEffect(() => {
     const throws = [...(ticker.current?.querySelectorAll<HTMLElement>('[data-beats]') ?? [])].map((element) => ({
       element,
@@ -41,7 +43,7 @@ export function Transport({ stage, pattern, playing, speed, diagram, onPlaying, 
     }));
     let lit = -1;
     const follow = (time: number) => {
-      if (scrubber.current) scrubber.current.value = String((time % pattern.loop) / pattern.loop);
+      if (scrubber.current) scrubber.current.value = String((time % pattern.span) / pattern.span);
       const beat = pattern.beatAt(time);
       if (beat === lit) return;
       lit = beat;
@@ -61,7 +63,9 @@ export function Transport({ stage, pattern, playing, speed, diagram, onPlaying, 
 
   return (
     <div className="transport">
-      {diagram ?? (
+      {caption}
+      {diagram}
+      {ticking && (
         <div className="ticker mono" ref={ticker} aria-hidden="true">
           {pieces(pattern).map(({ text, beats }, i) =>
             beats.length ? <b key={i} data-beats={beats.join()}>{text}</b> : <span key={i}>{text}</span>,
@@ -79,7 +83,7 @@ export function Transport({ stage, pattern, playing, speed, diagram, onPlaying, 
         defaultValue={0}
         onInput={(e) => {
           onPlaying(false);
-          stage.seek(Number(e.currentTarget.value) * pattern.loop * 0.99999);
+          stage.seek(Number(e.currentTarget.value) * pattern.span * 0.99999);
         }}
       />
       <div className="buttons controls">

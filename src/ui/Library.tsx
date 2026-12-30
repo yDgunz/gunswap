@@ -25,7 +25,8 @@ export function Library({ spec, random, onLoad, onRandom, onRoutine, onRandomOpt
   return (
     <>
       <div className="random">
-        <button type="button" className="primary wide" onClick={onRandom}>Random pattern</button>
+        <button type="button" className="primary wide" onClick={onRoutine}>Endless routine</button>
+        <button type="button" className="wide" onClick={onRandom}>Random pattern</button>
         <Choice
           label="Random props"
           value={random.style ?? ANY}
@@ -44,18 +45,10 @@ export function Library({ spec, random, onLoad, onRandom, onRoutine, onRandomOpt
           options={COUNTS}
           onChange={(props) => onRandomOptions({ ...random, props: props === ANY ? undefined : Number(props) })}
         />
-        <button
-          type="button"
-          className="wide"
-          disabled={random.mode === 'sync' || random.mode === 'passing'}
-          onClick={onRoutine}
-        >
-          Endless routine
-        </button>
         <p className="note">
-          {random.mode === 'sync' || random.mode === 'passing'
-            ? 'Routines need Any or Alternating.'
-            : 'Several tricks run together, without ever stopping.'}
+          {random.mode === 'sync'
+            ? 'Routines only have alternating hands so far.'
+            : 'Routines take these choices as a starting point. Props and people come and go.'}
         </p>
       </div>
       <input

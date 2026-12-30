@@ -42,9 +42,14 @@ export class Music {
   /** Call on every frame. */
   follow(pattern: Pattern, time: number, speed: number, playing: boolean): void {
     if (pattern !== this.pattern) {
+      const gone = this.pattern && this.last - time;
+      // The next act of a routine carries on from a whole period earlier. Anything else starts again.
+      if (gone && Math.abs(gone - this.pattern!.period) < JUMP) {
+        this.done -= this.pattern!.period;
+        this.last = time;
+      } else this.done = time;
       this.pattern = pattern;
       this.beats = notesOf(pattern);
-      this.done = time;
     }
     if (!playing || time < this.last || time - this.last > JUMP * speed) this.done = time;
     this.last = time;

@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { swapLandings, throwChar, timedThrows, type Moment, type Pattern, type TimedThrow } from '../core';
 import type { Stage } from '../render/stage';
-import { PALETTES, type Palette } from '../render/theme';
+import { colorsOf, type Palette } from '../render/theme';
 
 interface Props {
   stage: Stage;
+  /** Which colour each prop has, if not simply the next. */
+  tints?: number[];
   pattern: Pattern;
   palette: Palette;
   /** Offers ways to write an edited pattern, best first. */
@@ -40,7 +42,7 @@ interface Option {
  * The pattern as a diagram: a dot for each hand on each beat, and an arc for each throw.
  * Drag an arc to another landing and the two throws swap, so it can't be made invalid.
  */
-export function Ladder({ stage, pattern, palette, onEdit }: Props) {
+export function Ladder({ stage, pattern, palette, tints, onEdit }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const playhead = useRef<SVGLineElement>(null);
   const riders = useRef<SVGGElement>(null);
@@ -52,8 +54,8 @@ export function Ladder({ stage, pattern, palette, onEdit }: Props) {
   const count = Math.max(6, Math.min(24, Math.floor((width - MARGIN * 2) / 28)));
   const view = useMemo(() => new Layout(pattern, width, start, count), [pattern, width, start, count]);
   const { throws } = view;
-  const colorOf = (t: TimedThrow) =>
-    t.prop === undefined ? 'none' : PALETTES[palette](t.prop, pattern.props[t.prop].orbit);
+  const colors = useMemo(() => colorsOf(pattern, palette, tints), [pattern, palette, tints]);
+  const colorOf = (t: TimedThrow) => (t.prop === undefined ? 'none' : colors[t.prop]);
 
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
@@ -75,10 +77,10 @@ export function Ladder({ stage, pattern, palette, onEdit }: Props) {
         const dots = riders.current!.children;
         for (const dot of dots) dot.setAttribute('visibility', 'hidden');
         throws.forEach((t, i) => {
-          const live = t.prop !== undefined && t.beat <= beat && beat < t.to.beat;
+          const live = t.prop !== undefined && t.beat <= beat && beat < t.beat + t.spec.value;
           arcs.current?.children[i]?.classList.toggle('live', live);
           if (!live) return;
-          const at = pointOn(view.curve(t, t.to), (beat - t.beat) / t.spec.value);
+          const at = pointOn(view.curve(t), (beat - t.beat) / t.spec.value);
           const dot = dots[t.prop!];
           dot?.setAttribute('cx', String(at.x));
           dot?.setAttribute('cy', String(at.y));
@@ -160,10 +162,14 @@ export function Ladder({ stage, pattern, palette, onEdit }: Props) {
               key={`${t.beat} ${t.juggler} ${t.side} ${t.spec.at} ${t.prop}`}
               className={t === drag?.held ? 'arc held' : t === drag?.choice?.other ? 'arc swapped' : 'arc'}
               stroke={colorOf(t)}
+              data-loose={t.spec.leaves || undefined}
               d={landing(t).beat > t.beat ? path(view.curve(t, landing(t))) : undefined}
             />
           ))}
         </g>
+        {throws.filter((t) => t.spec.enters && view.shows(t)).map((t) => (
+          <path key={`in ${t.beat} ${t.juggler}`} className="arc" data-loose stroke={colorOf(t)} d={path(view.entrance(t))} />
+        ))}
         {view.dots.map(({ moment, label }) => {
           const { x, y } = view.dot(moment);
           const open = drag?.options.some((o) => o.other.to.beat === moment.beat && view.row(o.other.to) === view.row(moment));
@@ -175,8 +181,8 @@ export function Ladder({ stage, pattern, palette, onEdit }: Props) {
           );
         })}
         <g ref={riders}>
-          {pattern.props.map(({ orbit }, i) => (
-            <circle key={i} r={5} fill={PALETTES[palette](i, orbit)} visibility="hidden" />
+          {colors.map((color, i) => (
+            <circle key={i} r={5} fill={color} visibility="hidden" />
           ))}
         </g>
       </svg>
@@ -241,7 +247,8 @@ class Layout {
     return this.rows > 1 && this.row(moment) === this.rows - 1 ? -8 : LABEL;
   }
 
-  curve(from: Moment, to: Moment): Curve {
+  curve(from: TimedThrow, to = from.to): Curve {
+    if (from.spec.leaves) return this.offstage(from, 1);
     const [a, b] = [this.dot(from), this.dot(to)];
     const third = (b.x - a.x) / 3;
     let rise = 0;
@@ -255,13 +262,27 @@ class Layout {
     return [a, { x: a.x + third, y: a.y + rise }, { x: b.x - third, y: b.y + rise }, b];
   }
 
+  /** The way in for a prop that joins the pattern. */
+  entrance(at: Moment): Curve {
+    return this.offstage(at, -1);
+  }
+
+  /** Between a hand and the edge of the diagram, a couple of beats before or after. */
+  private offstage(moment: Moment, direction: 1 | -1): Curve {
+    const a = this.dot(moment);
+    const down = this.rows > 1 && this.row(moment) === this.rows - 1;
+    const x = a.x + direction * this.step * 1.6;
+    const y = down ? HEIGHT + 8 : -8;
+    return [a, { x: a.x + (x - a.x) * 0.5, y: a.y + (y - a.y) * 0.6 }, { x, y }, { x, y }];
+  }
+
   /** The throw to take hold of at a point: one that lands there, or else one that passes by. */
   nearest(point: Point): TimedThrow | undefined {
     let best: TimedThrow | undefined;
     let nearest = REACH;
     for (const t of this.throws) {
-      if (t.prop === undefined) continue;
-      const curve = this.curve(t, t.to);
+      if (t.prop === undefined || t.spec.leaves) continue;
+      const curve = this.curve(t);
       for (let u = 0.1; u <= 1.0001; u += 0.05) {
         // Ends are shared by two throws, so lean towards the one arriving.
         const d = distance(point, pointOn(curve, u)) - (u > 0.95 ? 6 : 0);

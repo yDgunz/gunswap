@@ -6,7 +6,7 @@ A 3D juggling animator for the web, driven by [siteswap](https://en.wikipedia.or
 - Bounce juggling off any arrangement of flat surfaces
 - Hand paths, for Mills Mess, factory, backcrosses and the like
 - Siteswap search, a throw-by-throw builder, and random patterns to order (clubs only, bouncing, passing...)
-- Endless routines, which run tricks together through real transitions
+- Endless routines, where tricks run together, balls take to the floor, and props and a partner come and go
 - A throw diagram: drag one landing onto another and the siteswap rewrites itself
 - Light painting, and sound that plays the siteswap as music
 - Links that hold the whole pattern: `?siteswap=531&beat=0.24&props=club`
@@ -76,8 +76,10 @@ of excited patterns all share it.
 
 `timeline.ts` lists every throw at every moment, which drives the diagram. Swapping two landings is the operation
 siteswaps are named after, and it always leaves a valid pattern with the same number of props.
-`routine.ts` joins tricks by the shortest route between their states. The result is one long, ordinary siteswap, so
-nothing else needs to know that routines exist.
+`routine.ts` joins tricks by the shortest route between their states. The result, an act, is one long siteswap.
+Props join with an `I` and leave with an `O`, and are recycled out of sight, so that they stay on closed orbits.
+Every act begins with the same few seconds of cascade. During those one act can be exchanged for the next without
+anything moving, which is how a routine never ends. `Framing` in `src/render` works out where the camera should be.
 
 ## Notation
 

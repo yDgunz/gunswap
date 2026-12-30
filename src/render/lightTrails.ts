@@ -26,9 +26,12 @@ const ribbonShader = {
   vertexShader: /* glsl */ `
     attribute vec3 tint;
     attribute vec2 place; // across the ribbon from -1 to 1, and age from 0 to 1
+    attribute float presence;
     varying vec3 vTint;
     varying vec2 vPlace;
+    varying float vPresence;
     void main() {
+      vPresence = presence;
       vTint = tint;
       vPlace = place;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
@@ -36,9 +39,10 @@ const ribbonShader = {
   fragmentShader: /* glsl */ `
     varying vec3 vTint;
     varying vec2 vPlace;
+    varying float vPresence;
     void main() {
       float away = abs(vPlace.x);
-      float fade = pow(1.0 - vPlace.y, 1.8);
+      float fade = pow(1.0 - vPlace.y, 1.8) * vPresence;
       float core = 1.0 - smoothstep(0.05, 0.22, away);
       float glow = pow(1.0 - away, 3.0) * 0.55;
       gl_FragColor = vec4((vTint * glow + mix(vTint, vec3(1.0), 0.35 * fade) * core) * fade, 1.0);
@@ -49,12 +53,13 @@ const ribbonShader = {
 const flareShader = {
   vertexShader: /* glsl */ `
     attribute vec3 tint;
+    attribute float presence;
     uniform float pixels; // height of the canvas
     varying vec3 vTint;
     void main() {
       vTint = tint;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      gl_PointSize = ${FLARE} * projectionMatrix[1][1] * pixels * 0.5 / gl_Position.w;
+      gl_PointSize = presence * ${FLARE} * projectionMatrix[1][1] * pixels * 0.5 / gl_Position.w;
     }`,
   fragmentShader: /* glsl */ `
     varying vec3 vTint;
@@ -97,8 +102,10 @@ export class LightTrails extends Group {
   private readonly toCamera = new Vector3();
   private readonly ribbon: BufferAttribute;
   private readonly heads: BufferAttribute;
+  private readonly presence: BufferAttribute;
+  private readonly headPresence: BufferAttribute;
 
-  constructor(private readonly pattern: Pattern, colorOf: (prop: number, path: number) => string) {
+  constructor(private readonly pattern: Pattern, colors: string[]) {
     super();
     const count = pattern.props.length;
     const vertices = count * SAMPLES * 2;
@@ -107,8 +114,8 @@ export class LightTrails extends Group {
     const headTint = new Float32Array(count * 3);
     const index: number[] = [];
     const color = new Color();
-    pattern.props.forEach(({ orbit }, prop) => {
-      color.set(colorOf(prop, orbit)).toArray(headTint, prop * 3);
+    pattern.props.forEach((_, prop) => {
+      color.set(colors[prop]).toArray(headTint, prop * 3);
       for (let i = 0; i < SAMPLES; i++) {
         const v = (prop * SAMPLES + i) * 2;
         color.toArray(tint, v * 3);
@@ -119,13 +126,17 @@ export class LightTrails extends Group {
     });
     this.ribbon = new BufferAttribute(new Float32Array(vertices * 3), 3).setUsage(DynamicDrawUsage);
     this.heads = new BufferAttribute(new Float32Array(count * 3), 3).setUsage(DynamicDrawUsage);
+    this.presence = new BufferAttribute(new Float32Array(vertices), 1).setUsage(DynamicDrawUsage);
+    this.headPresence = new BufferAttribute(new Float32Array(count), 1).setUsage(DynamicDrawUsage);
     const ribbons = new BufferGeometry()
       .setAttribute('position', this.ribbon)
+      .setAttribute('presence', this.presence)
       .setAttribute('tint', new BufferAttribute(tint, 3))
       .setAttribute('place', new BufferAttribute(place, 2))
       .setIndex(index);
     const flares = new BufferGeometry()
       .setAttribute('position', this.heads)
+      .setAttribute('presence', this.headPresence)
       .setAttribute('tint', new BufferAttribute(headTint, 3));
     this.add(new Mesh(ribbons, RIBBON), new Points(flares, FLARES));
     for (const part of this.children) part.frustumCulled = false;
@@ -139,8 +150,11 @@ export class LightTrails extends Group {
       points.forEach((point, i) => {
         pattern.sampleProp(pose, prop, time - (i * DURATION) / (SAMPLES - 1));
         LIGHTS[kind](point, pose);
+        const v = (prop * SAMPLES + i) * 2;
+        this.presence.array[v] = this.presence.array[v + 1] = pose.presence;
       });
       points[0].toArray(this.heads.array, prop * 3);
+      this.headPresence.array[prop] = this.presence.array[prop * SAMPLES * 2];
       points.forEach((here, i) => {
         const newer = points[Math.max(0, i - 2)];
         const older = points[Math.min(SAMPLES - 1, i + 2)];
@@ -163,7 +177,7 @@ export class LightTrails extends Group {
         out[o++] = here.z - side.z;
       });
     });
-    this.ribbon.needsUpdate = this.heads.needsUpdate = true;
+    for (const attribute of [this.ribbon, this.heads, this.presence, this.headPresence]) attribute.needsUpdate = true;
     FLARES.uniforms.pixels.value = pixels;
   }
 
