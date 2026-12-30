@@ -13,7 +13,7 @@ export { randomPattern, type RandomOptions } from './random';
 export { composeAct, labelProps, prelude, type Act, type Caption, type Tableau } from './routine';
 export * from './schedule';
 export * from './search';
-export { composeSong, noteName, noteNumber, noteOf, roundOf, type Song } from './song';
+export { composeSong, noteName, noteNumber, noteOf, readPart, type Song } from './song';
 export { arrange, Frame, type Formation, type Stance } from './stance';
 export * from './surface';
 export { swapLandings, timedThrows, type Moment, type TimedThrow } from './timeline';

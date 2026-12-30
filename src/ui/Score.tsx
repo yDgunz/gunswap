@@ -5,8 +5,8 @@ import { noteColor } from '../render/theme';
 
 interface Column {
   time: number;
-  /** What each juggler plays at that moment, if anything. */
-  notes: (number | undefined)[];
+  /** What each juggler plays at that moment, from high to low. */
+  notes: number[][];
 }
 
 /** Notes this close together, in seconds, are played at once. */
@@ -17,18 +17,21 @@ function columnsOf(pattern: Pattern): Column[] {
   for (const { time, juggler, surface } of pattern.bouncesBetween(0, pattern.period).sort((a, b) => a.time - b.time)) {
     let column = columns.at(-1);
     if (!column || time - column.time > TOGETHER) {
-      column = { time, notes: pattern.frames.map(() => undefined) };
+      column = { time, notes: pattern.frames.map(() => []) };
       columns.push(column);
     }
-    column.notes[juggler] = noteOf(pattern.surfaces, surface);
+    column.notes[juggler].push(noteOf(pattern.surfaces, surface));
   }
+  for (const { notes } of columns) for (const chord of notes) chord.sort((a, b) => b - a);
   return columns;
 }
 
-/** The notes of a song in the order that they are played, a row for each juggler, with their latest lit up. */
+/** The notes of a song in the order that they are played, one juggler above the other, with their latest lit up. */
 export function Score({ stage, pattern, title }: { stage: Stage; pattern: Pattern; title?: string }) {
   const strip = useRef<HTMLDivElement>(null);
   const columns = useMemo(() => columnsOf(pattern), [pattern]);
+  // As many rows for each juggler as they ever play notes at once.
+  const rows = pattern.frames.map((_, j) => Math.max(...columns.map((c) => c.notes[j].length)));
   useEffect(() => {
     let current = -1;
     return stage.follow((time) => {
@@ -43,8 +46,8 @@ export function Score({ stage, pattern, title }: { stage: Stage; pattern: Patter
       pattern.frames.forEach((_, j) => {
         for (let back = 0; back < columns.length; back++) {
           const i = (latest - back + columns.length) % columns.length;
-          if (columns[i].notes[j] === undefined) continue;
-          row.children[i].children[j].classList.add('now');
+          if (!columns[i].notes[j].length) continue;
+          row.children[i].querySelectorAll(`[data-juggler='${j}']`).forEach((e) => e.classList.add('now'));
           break;
         }
       });
@@ -60,8 +63,12 @@ export function Score({ stage, pattern, title }: { stage: Stage; pattern: Patter
       <div className="ticker score" ref={strip}>
         {columns.map(({ notes }, i) => (
           <span key={i}>
-            {notes.map((note, j) =>
-              note === undefined ? <i key={j} /> : <b key={j} style={{ '--note': noteColor(note) }}>{noteName(note).replace(/\d/, '')}</b>,
+            {rows.flatMap((count, j) =>
+              Array.from({ length: count }, (_, k) => {
+                const note = notes[j][k];
+                if (note === undefined) return <i key={`${j} ${k}`} />;
+                return <b key={`${j} ${k}`} data-juggler={j} style={{ '--note': noteColor(note) }}>{noteName(note).replace(/\d/, '')}</b>;
+              }),
             )}
           </span>
         ))}

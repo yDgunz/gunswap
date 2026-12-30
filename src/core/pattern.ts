@@ -65,7 +65,7 @@ export const createHandPose = (): HandPose => ({
 const MIN_FLIGHT = 0.3;
 const MIN_EMPTY = 0.25;
 /** Gap between props thrown together, as a multiple of their radius. */
-const MULTIPLEX_GAP = 2.4;
+export const MULTIPLEX_GAP = 2.4;
 
 /** How far above the hands props go when they leave, and come from when they enter, in metres. */
 const SKY = 2.7;
