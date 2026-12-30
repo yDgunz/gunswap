@@ -2,7 +2,7 @@ import type { Grip } from './notation';
 import type { PropKind } from './props';
 import type { Frame } from './stance';
 import {
-  add, addScaled, Arc, length, lerp, mod, normalize, scale, setInto, smoothstep, sub, vec, type Vec3,
+  add, addScaled, Arc, dot, length, lerp, mod, normalize, scale, setInto, smoothstep, sub, vec, type Vec3,
 } from './vec3';
 
 /** Where a hand is and which way it is turned. Reused between frames, so copy it to keep it. */
@@ -32,6 +32,9 @@ export interface Carry {
   /** Average velocity of the props as they arrive and leave. Undefined for props that just stay held. */
   catchVelocity?: Vec3;
   tossVelocity?: Vec3;
+  /** The same for the part of them that is held, which is what the hand moves with. */
+  meet?: Vec3;
+  release?: Vec3;
   catchGrip: Grip;
   tossGrip: Grip;
   /** What is held, if anything is. */
@@ -49,12 +52,21 @@ interface Knot {
 interface Turn {
   start: number;
   end: number;
-  palm: Arc;
+  palm: Arc | Roll;
   fingers: Arc;
 }
 
-/** Hands follow the props they catch and throw, but only up to this much overshoot, in metres. */
+/** Hands give with the props they catch, but only up to this much overshoot, in metres. */
 const MAX_FOLLOW = 0.42;
+/**
+ * Hands always get up to the speed of a throw. The faster it is, the less time that takes, so that they
+ * never scoop far below the path or carry on far beyond it. This is speed times time, in metres.
+ */
+const SWING = 0.45;
+/** Slowing down again takes less. */
+const FOLLOW_THROUGH = 0.3;
+/** How much of that is between the path and where the swing starts and ends. */
+const SWING_DEPTH = 0.1;
 /** How far a hand sinks below the straight line to its next catch. */
 const EMPTY_DIP = 0.035;
 /** With longer than this until its next catch, a hand comes to rest, after and until `SETTLE`. In seconds. */
@@ -207,17 +219,27 @@ function buildKnots(carries: Carry[], next: (i: number) => Carry, period: number
   const points: { time: number; position: Vec3; velocity?: Vec3 }[] = [];
   carries.forEach((c, i) => {
     const follow = (velocity?: Vec3) => velocity && limit(velocity, MAX_FOLLOW / (c.end - c.start));
+    /** Where a throw starts or ends, between a point `gap` seconds away and the release, unless it takes all that time. */
+    const swing = (from: Vec3, to: Vec3, time: number, gap: number) => {
+      if (!c.release) return;
+      const part = (gap < 0 ? SWING : FOLLOW_THROUGH) / (length(c.release) * Math.abs(gap));
+      if (part > 0.8) return;
+      const span = gap * part;
+      points.push({ time: time + span, position: addScaled(lerp(to, from, part), c.release, span * SWING_DEPTH) });
+    };
     // A path with one point is caught and thrown in the same place.
     const carry = c.carry.length > 1 ? c.carry : [c.carry[0], c.carry[0]];
     carry.forEach((position, k) => {
       const time = c.start + ((c.end - c.start) * k) / (carry.length - 1);
-      const velocity = k === 0 ? follow(c.catchVelocity) : k === carry.length - 1 ? follow(c.tossVelocity) : undefined;
+      const velocity = k === 0 ? follow(c.meet) : k === carry.length - 1 ? c.release : undefined;
+      if (k > 0 && k === carry.length - 1) swing(carry[k - 1], position, time, (c.start - c.end) / k);
       points.push({ time, position, velocity });
     });
 
     const after = next(i);
     if (after.start - c.end > LONG_WAIT && !c.empty.length) {
       const rest = (position: Vec3) => addScaled(position, vec(0, 1, 0), -EMPTY_DIP * 2);
+      swing(rest(carry[carry.length - 1]), carry[carry.length - 1], c.end, SETTLE);
       points.push(
         { time: c.end + SETTLE, position: rest(carry[carry.length - 1]), velocity: vec() },
         { time: after.start - SETTLE, position: rest(after.carry[0]), velocity: vec() },
@@ -226,6 +248,7 @@ function buildKnots(carries: Carry[], next: (i: number) => Carry, period: number
     }
     const middle = addScaled(lerp(carry[carry.length - 1], after.carry[0], 0.5), vec(0, 1, 0), -EMPTY_DIP);
     const empty = c.empty.length ? c.empty : [middle];
+    swing(empty[0], carry[carry.length - 1], c.end, (after.start - c.end) / (empty.length + 1));
     empty.forEach((position, k) => {
       points.push({ time: c.end + ((after.start - c.end) * (k + 1)) / (empty.length + 1), position });
     });
@@ -243,8 +266,28 @@ function buildKnots(carries: Carry[], next: (i: number) => Carry, period: number
   return knots;
 }
 
+/** A palm turning over. The forearm rolls, so it faces inwards on the way. */
+class Roll {
+  constructor(private readonly from: Vec3, private readonly to: Vec3, private readonly inwards: Vec3) {}
+
+  sampleInto(out: Vec3, u: number): void {
+    const [a, b, c] = [1 - u, u, 6 * u * (1 - u)];
+    const { from, to, inwards } = this;
+    setInto(
+      out,
+      from.x * a + to.x * b + inwards.x * c,
+      from.y * a + to.y * b + inwards.y * c,
+      from.z * a + to.z * b + inwards.z * c,
+    );
+    const l = length(out);
+    setInto(out, out.x / l, out.y / l, out.z / l);
+  }
+}
+
 function buildTurns(carries: Carry[], next: (i: number) => Carry, frame: Frame, side: number): Turn[] {
   const right = frame.direction(vec(1, 0, 0));
+  const up = vec(0, 1, 0);
+  const inwards = scale(right, -side);
   const fingers = (grip: Grip) =>
     normalize(frame.direction(grip === 'penguin' ? vec(side, 0, 0.8) : vec(-0.25 * side, 0, -1)));
   const palmUp = (velocity: Vec3 | undefined, sign: number, grip: Grip) =>
@@ -258,7 +301,7 @@ function buildTurns(carries: Carry[], next: (i: number) => Carry, frame: Frame, 
     const turn = (start: number, end: number, a: Vec3, b: Vec3, ga: Grip, gb: Grip): Turn => ({
       start,
       end,
-      palm: new Arc(a, b, right),
+      palm: dot(a, up) * dot(b, up) < 0 ? new Roll(a, b, inwards) : new Arc(a, b, right),
       fingers: new Arc(fingers(ga), fingers(gb), vec(0, side, 0)),
     });
     return [
@@ -268,10 +311,10 @@ function buildTurns(carries: Carry[], next: (i: number) => Carry, frame: Frame, 
   });
 }
 
-/** Palms push throws and meet catches, without swinging all the way round for low, flat ones. */
+/** Palms push throws and meet catches, without swinging all the way round for low, flat ones. They only face down if that is mostly downwards. */
 function palmDirection(push: Vec3, grip: Grip): Vec3 {
   const speed = length(push);
-  const upright = (push.y < 0 ? -1 : 1) * Math.max(Math.abs(push.y), speed * 0.8, 1e-3);
+  const upright = (push.y < -0.6 * speed ? -1 : 1) * Math.max(Math.abs(push.y), speed * 0.8, 1e-3);
   const direction = normalize(vec(push.x * 0.6, upright, push.z * 0.6));
   return grip === 'claw' ? scale(direction, -1) : direction;
 }

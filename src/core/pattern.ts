@@ -69,6 +69,10 @@ export const createHandPose = (): HandPose => ({
 /** Throws leave at least this much of a beat to fly, and hands this much to reach the next catch. */
 const MIN_FLIGHT = 0.3;
 const MIN_EMPTY = 0.25;
+/** How far a prop would turn at full speed in the time a wrist takes to follow it, in radians. It turns about a seventh of this. */
+const WRIST_TURN = 1.5;
+/** Short enough for the turn of a prop to be steady, in seconds. */
+const INSTANT = 1e-4;
 /** Gap between props thrown together, as a multiple of their radius. */
 const MULTIPLEX_GAP = 2.4;
 
@@ -424,17 +428,24 @@ class Compiler {
     const carries = visits.map((visit): Carry => {
       const thrown = visit.tosses.filter((t) => !t.spec.held);
       const caught = visit.tosses.map((t) => this.previous.get(t)!).filter((t) => !t.spec.held);
+      const start = visit.beat * beat;
+      const end = start + this.dwells.get(visit)! * beat;
+      const lean = this.lean(visit.tosses[0], start, end);
+      const catchVelocity = average(caught.map((t) => this.arrival(t).flight.catchVelocity));
+      const tossVelocity = average(thrown.map((t) => this.legs.get(t)!.flight.tossVelocity));
       return {
-        start: visit.beat * beat,
-        end: (visit.beat + this.dwells.get(visit)!) * beat,
+        start,
+        end,
         carry: visit.path.carry.map((p) => this.world(visit, p)),
         empty: visit.path.empty.map((p) => this.world(visit, p)),
-        catchVelocity: average(caught.map((t) => this.arrival(t).flight.catchVelocity)),
-        tossVelocity: average(thrown.map((t) => this.legs.get(t)!.flight.tossVelocity)),
+        catchVelocity,
+        tossVelocity,
+        meet: catchVelocity && this.heldVelocity(catchVelocity, visit.tosses[0], lean, start, start + INSTANT),
+        release: tossVelocity && this.heldVelocity(tossVelocity, visit.tosses[0], lean, end - INSTANT, end),
         catchGrip: caught[0]?.spec.catch ?? 'standard',
         tossGrip: thrown[0]?.spec.toss ?? 'standard',
         kind: this.kindOf.get(visit.tosses[0])!,
-        lean: this.lean(visit.tosses[0], visit.beat * beat, (visit.beat + this.dwells.get(visit)!) * beat),
+        lean,
       };
     });
     return new HandTrack(carries, this.schedule.period * beat, this.frames[juggler], signOf(side));
@@ -468,6 +479,17 @@ class Compiler {
     return { start: start * beat, duration: (at - start) * beat, segments, bounces };
   }
 
+  /** A prop that turns as it's thrown is moving at one speed in the middle, and another where it is held. */
+  private heldVelocity(middle: Vec3, toss: Toss, lean: (out: Vec3, time: number) => void, from: number, to: number): Vec3 {
+    const reach = PROP_SHAPES[this.kindOf.get(toss)!].grip;
+    if (!reach) return middle;
+    const [before, after] = [vec(), vec()];
+    lean(before, from);
+    lean(after, to);
+    const rate = reach / (to - from);
+    return addScaled(addScaled(middle, after, -rate), before, rate);
+  }
+
   /** Which way a prop leans while in the hand, as it rolls from its catch to its throw angle. */
   private lean(toss: Toss, start: number, end: number): (out: Vec3, time: number) => void {
     const { spec, from } = toss;
@@ -478,10 +500,11 @@ class Compiler {
     const angleIn = wasHeld ? shape.resting : shape.caught;
     const angleOut = spec.held ? shape.resting : shape.thrown;
     const span = end - start;
-    // Give with the spin of the catch and wind up for the throw, within what a wrist can do.
-    const wrist = (rate: number) => clamp(rate * span, -1.6, 1.6);
-    const rollIn = wasHeld ? 0 : wrist(this.arrival(before).catchRate);
-    const rollOut = spec.held ? 0 : wrist(this.legs.get(toss)!.tossRate);
+    // Give with the spin of the catch and wind up for the throw, for no longer than a wrist can.
+    const rateIn = wasHeld ? 0 : this.arrival(before).catchRate;
+    const rateOut = spec.held ? 0 : this.legs.get(toss)!.tossRate;
+    const timeIn = Math.min(span / 2, WRIST_TURN / Math.abs(rateIn));
+    const timeOut = Math.min(span / 2, WRIST_TURN / Math.abs(rateOut));
 
     const side = signOf(from.side);
     const { stance } = this.frames[from.juggler];
@@ -494,9 +517,12 @@ class Compiler {
 
     return (out, time) => {
       const u = clamp((time - start) / span, 0, 1);
-      const v = 1 - u;
       const blend = smoothstep(u);
-      const angle = angleIn * (1 - blend) + angleOut * blend + rollIn * u * v * v - rollOut * u * u * v;
+      // Each turns at just the rate of the flight where they meet, and has no effect at its other end.
+      const i = Math.min(1, (u * span) / timeIn);
+      const o = Math.min(1, ((1 - u) * span) / timeOut);
+      const angle = angleIn * (1 - blend) + angleOut * blend
+        + rateIn * timeIn * i * (1 - i) ** 2 - rateOut * timeOut * o * (1 - o) ** 2;
       gripDirectionInto(out, angle, side);
       const l = Math.hypot(out.x, out.y, out.z);
       setInto(out, (out.x * cos - out.z * sin) / l, out.y / l, (out.x * sin + out.z * cos) / l);

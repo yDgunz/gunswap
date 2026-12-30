@@ -20,11 +20,17 @@ const HELD_AT: Record<PropKind, Vector3> = {
 const DEGREES = Math.PI / 180;
 /** The angle between a handle and the way the hand points: what a grip is made for, and what a wrist can do. */
 const HANDLE = 62 * DEGREES;
-const HANDLE_RANGE = [48 * DEGREES, 82 * DEGREES];
+const HANDLE_RANGE = [40 * DEGREES, 88 * DEGREES];
 /** How far palms turn in from facing up, to take hold of a club. */
 const TURN_IN = 60 * DEGREES;
+/** How much a straight wrist matters, compared with that. */
+const STRAIGHTEN = 4;
+/** The furthest a wrist bends to face a ball the way it goes. */
+const PALM_RANGE = 50 * DEGREES;
+/** How far fingers that should point back are turned from the line of the forearm. */
+const TURN_OUT = 0.9;
 /** The furthest a hand points away from the middle of a ring that it holds. */
-const RING_RANGE = 48 * DEGREES;
+const RING_RANGE = 62 * DEGREES;
 
 const palm = new Vector3();
 const thumb = new Vector3();
@@ -42,7 +48,16 @@ function aim(kind: PropKind, pose: HandPose, side: 1 | -1, arm: Vector3, right: 
   points.copy(pose.fingers as Vector3);
   thumb.copy(points).cross(palm).normalize().multiplyScalar(side);
   if (kind === 'ball') {
-    points.copy(palm).cross(thumb).multiplyScalar(side);
+    // Penguins have their fingers turned out and back. Bend the wrist that way, but not all of it.
+    across.copy(points).multiplyScalar(TURN_OUT * Math.min(1, Math.max(0, -2 * points.dot(arm)))).add(arm).normalize();
+    // Any turn about the ball holds it just as well, so stay in line with the forearm. The palm faces the way
+    // the ball goes, as far as the wrist allows.
+    const along = palm.dot(across);
+    const most = Math.sin(PALM_RANGE);
+    palm.addScaledVector(across, -along).normalize();
+    const bent = most * Math.tanh(along / most);
+    points.copy(across).multiplyScalar(Math.sqrt(1 - bent * bent)).addScaledVector(palm, -bent);
+    palm.multiplyScalar(Math.sqrt(1 - bent * bent)).addScaledVector(across, bent);
     return;
   }
   lean.copy(pose.lean as Vector3);
@@ -50,6 +65,10 @@ function aim(kind: PropKind, pose: HandPose, side: 1 | -1, arm: Vector3, right: 
     // Square to the handle, the palm faces up and in.
     palm.multiplyScalar(Math.cos(TURN_IN)).addScaledVector(thumb, -Math.sin(TURN_IN));
     palm.addScaledVector(lean, -palm.dot(lean)).normalize();
+    // Any turn about the handle holds it just as well. The one that is square to the forearm too has the wrist
+    // straight, so go that way, the more so the further they are from being in line, when there is no such turn.
+    across.copy(lean).cross(arm).multiplyScalar(side);
+    palm.addScaledVector(across, STRAIGHTEN * Math.max(0, across.dot(palm))).normalize();
     // The handle comes out past the thumb, at whichever angle is kindest to the wrist.
     across.copy(palm).cross(lean).multiplyScalar(side);
     const angle = Math.min(HANDLE_RANGE[1], Math.max(HANDLE_RANGE[0], Math.atan2(arm.dot(across), arm.dot(lean))));

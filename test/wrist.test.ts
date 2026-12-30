@@ -1,0 +1,55 @@
+import { Bone, MeshBasicMaterial, Quaternion, Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_SPEC, Pattern, type PatternSpec, type PropKind } from '../src/core';
+import { EXAMPLES } from '../src/library/examples';
+import { Figure } from '../src/render/figure';
+import { boneOf } from '../src/render/sculpt';
+
+/** The most that either hand bends from the line of its forearm, in degrees. */
+function furthestBend(spec: PatternSpec): number {
+  const pattern = new Pattern(spec);
+  const figure = new Figure(pattern, 0, new MeshBasicMaterial());
+  const bones = (figure as unknown as { bones: Bone[] }).bones;
+  const [points, arm] = [new Vector3(), new Vector3()];
+  let furthest = 0;
+  for (let i = 0; i < 300; i++) {
+    figure.update((pattern.period * i) / 300);
+    for (const side of [-1, 1] as const) {
+      const hand = bones[boneOf(side, 3)];
+      points.set(0, 0, -1).applyQuaternion(hand.quaternion);
+      arm.copy(hand.position).sub(bones[boneOf(side, 1)].position);
+      furthest = Math.max(furthest, points.angleTo(arm));
+    }
+  }
+  return (furthest * 180) / Math.PI;
+}
+
+describe('wrists', () => {
+  const limits: [PropKind, number][] = [['ball', 35], ['club', 30], ['ring', 50]];
+  it.each(limits.flatMap(([kind, limit]) => ['3', '5', '7', '531', '441', '51'].map((s) => [kind, s, limit] as const)))(
+    'stay easy with a %s in %s',
+    (kind, siteswap, limit) => {
+      expect(furthestBend({ ...DEFAULT_SPEC, siteswap, props: [kind] })).toBeLessThan(limit);
+    },
+  );
+
+  it.each(EXAMPLES.flatMap((g) => g.examples).map((e) => [e.name, e.spec] as const))('never bend too far in %s', (_, spec) => {
+    expect(furthestBend(spec)).toBeLessThan(75);
+  });
+
+  it.each(EXAMPLES.flatMap((g) => g.examples).map((e) => [e.name, e.spec] as const))('never flip over in %s', (_, spec) => {
+    const pattern = new Pattern(spec);
+    const figure = new Figure(pattern, 0, new MeshBasicMaterial());
+    const hands = ([-1, 1] as const).map((side) => (figure as unknown as { bones: Bone[] }).bones[boneOf(side, 3)]);
+    const last = hands.map(() => new Quaternion());
+    let fastest = 0;
+    for (let i = 0; i <= Math.min(3000, pattern.period * 600); i++) {
+      figure.update(i / 600);
+      hands.forEach((hand, k) => {
+        if (i) fastest = Math.max(fastest, last[k].angleTo(hand.quaternion));
+        last[k].copy(hand.quaternion);
+      });
+    }
+    expect((fastest * 180) / Math.PI).toBeLessThan(10);
+  });
+});
