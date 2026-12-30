@@ -1,8 +1,11 @@
 import { arrange, DEFAULT_SPEC, SURFACE_PRESETS, type PatternSpec } from '../core';
+import { SONG_EXAMPLES } from './songs';
 
 export interface Example {
   name: string;
   spec: PatternSpec;
+  /** Shown in place of the siteswap, if that is too long to be any use. */
+  detail?: string;
 }
 
 export interface ExampleGroup {
@@ -21,6 +24,7 @@ const force = { beat: 0.26, path: '(30)(15)', surfaces: SURFACE_PRESETS.floor };
 const clubs = { props: ['club' as const], beat: 0.28 };
 
 export const EXAMPLES: ExampleGroup[] = [
+  { name: 'Songs', examples: SONG_EXAMPLES },
   {
     name: 'Three',
     examples: [

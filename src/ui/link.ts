@@ -16,7 +16,7 @@ export function toQuery(spec: PatternSpec): string {
   put('props', spec.props.join(), DEFAULT_SPEC.props.join());
   put('bounciness', `${spec.bounciness}`, `${DEFAULT_SPEC.bounciness}`);
   put('jugglers', rows(spec.jugglers.map((j) => [j.x, j.z, j.facing])), '');
-  put('surfaces', rows(spec.surfaces.map((s) => [s.x, s.y, s.z, s.tilt, s.heading, s.size])), '');
+  put('surfaces', rows(spec.surfaces.map((s) => [s.x, s.y, s.z, s.tilt, s.heading, s.size, ...(s.note === undefined ? [] : [s.note])])), '');
   // These are legal in a query string, and far easier to read unescaped.
   const encode = (value: string) =>
     encodeURIComponent(value).replace(/%(28|29|2C|3B|7B|7D|5B|5D)/gi, decodeURIComponent);
@@ -42,18 +42,22 @@ export function fromQuery(query: string): PatternSpec | undefined {
     props: props.length ? props : DEFAULT_SPEC.props,
     bounciness: number('bounciness', 0.05, 1),
     jugglers: parseRows(params.get('jugglers'), 3).map(([x, z, facing]) => ({ x, z, facing })),
-    surfaces: parseRows(params.get('surfaces'), 6).map(
-      ([x, y, z, tilt, heading, size]): SurfaceSpec => ({ x, y, z, tilt, heading, size }),
+    surfaces: parseRows(params.get('surfaces'), 6, 7).map(
+      ([x, y, z, tilt, heading, size, note]): SurfaceSpec => ({
+        x, y, z, tilt, heading, size, ...(isNote(note) && { note }),
+      }),
     ),
   };
 }
 
 const isProp = (kind: string): kind is PropKind => ['ball', 'ring', 'club'].includes(kind);
 
+const isNote = (note: number | undefined): boolean => Number.isInteger(note) && note! >= 0 && note! <= 127;
+
 const rows = (values: number[][]): string => values.map((row) => row.join()).join(';');
 
-const parseRows = (text: string | null, width: number): number[][] =>
+const parseRows = (text: string | null, width: number, most = width): number[][] =>
   (text ?? '')
     .split(';')
     .map((row) => row.split(',').map((n) => (n.trim() ? Number(n) : NaN)))
-    .filter((row) => row.length === width && row.every(Number.isFinite));
+    .filter((row) => row.length >= width && row.length <= most && row.every(Number.isFinite));

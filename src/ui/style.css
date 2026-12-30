@@ -65,7 +65,7 @@ main .controls { pointer-events: auto; transition: opacity 0.25s; }
 .clear { flex: 1; min-height: 0; }
 /* Remarks lie over the scene, so that it doesn't move when they come and go. */
 .remarks { position: absolute; bottom: 4px; width: 100%; display: grid; justify-items: center; gap: 2px; color: var(--soft); font-size: 13px; text-align: center; }
-.touching { pointer-events: auto; min-height: 28px; padding: 0 10px; background: none; color: inherit; }
+.touching, .hint { pointer-events: auto; min-height: 28px; padding: 0 10px; background: none; color: inherit; }
 .touching::before {
   content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%;
   background: var(--error); opacity: 0.45; vertical-align: 1px; transition: opacity 0.4s, box-shadow 0.4s;
@@ -97,7 +97,9 @@ input[aria-invalid='true'] { border-color: var(--error); }
 .transport { display: grid; gap: 6px; padding: 0 20px 16px; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 .ticker { text-align: center; color: var(--soft); font-size: 17px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
 .ticker b { font-weight: inherit; padding: 1px 2px; border-radius: 4px; }
-.ticker .now { background: var(--strong); color: var(--on-strong); }
+.score b { padding: 1px 5px; }
+.score .now { background: var(--note, var(--strong)); color: #15181e; }
+.ticker:not(.score) .now { background: var(--strong); color: var(--on-strong); }
 .caption { text-align: center; color: var(--soft); font-size: 15px; animation: arrive 0.5s; }
 .caption b { color: var(--ink); font-size: 20px; margin-right: 8px; }
 @keyframes arrive { from { opacity: 0; transform: translateY(4px); } }
@@ -155,7 +157,8 @@ input[type='range']::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
 .numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(66px, 1fr)); gap: 8px; }
 .numbers.two { grid-template-columns: 1fr 1fr; }
 .number { display: grid; gap: 4px; font-size: 13px; color: var(--soft); }
-.number input { color: var(--ink); padding: 0 8px; }
+.number:has(select) { grid-column: span 2; }
+.number input, .number select { color: var(--ink); padding: 0 8px; }
 .toggles { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .toggle { display: flex; align-items: center; gap: 7px; min-height: 28px; font-size: 14px; cursor: pointer; }
 .toggle input { width: 17px; height: 17px; margin: 0; accent-color: var(--strong); }

@@ -180,12 +180,17 @@ export class Pattern {
 
   /** Whether it is a string of different tricks, instead of one that repeats. */
   get isRoutine(): boolean {
-    return this.notation.length >= ROUTINE;
+    return this.notation.length >= ROUTINE && !this.isSong;
   }
 
-  /** Seconds worth playing before it is all the same again. In a routine, never mind which prop is which. */
+  /** Whether it plays a tune. Only then do surfaces have notes of their own. */
+  get isSong(): boolean {
+    return this.surfaces.some((s) => s.note !== undefined);
+  }
+
+  /** Seconds worth playing before it is all the same again. In a routine or a song, never mind which prop is which. */
   get span(): number {
-    return this.isRoutine ? this.period : this.loop;
+    return this.isRoutine || this.isSong ? this.period : this.loop;
   }
 
   /** Whether a juggler is there: 1 if so, 0 if not, and in between as they come and go. */

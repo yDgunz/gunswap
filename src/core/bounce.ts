@@ -82,7 +82,7 @@ export function findThrows(problem: BounceProblem): Flight[] {
   return found.sort((a, b) => length(a.tossVelocity) - length(b.tossVelocity));
 }
 
-export function styleOf(flight: Flight): BounceStyle {
+export function styleOf(flight: Pick<Flight, 'tossVelocity' | 'catchVelocity'>): BounceStyle {
   const rising = flight.catchVelocity.y > 0;
   if (flight.tossVelocity.y > 0) return rising ? 'lift' : 'hyperlift';
   return rising ? 'hyperforce' : 'force';
@@ -218,7 +218,7 @@ const along = ({ position, velocity }: Parabola, t: number): Vec3 => {
 };
 
 /** Solves [a b c]·x = d, where a, b and c are columns. */
-function solveLinear(a: Vec3, b: Vec3, c: Vec3, d: Vec3): Vec3 | undefined {
+export function solveLinear(a: Vec3, b: Vec3, c: Vec3, d: Vec3): Vec3 | undefined {
   const det = triple(a, b, c);
   if (Math.abs(det) < 1e-12) return undefined;
   return vec(triple(d, b, c) / det, triple(a, d, c) / det, triple(a, b, d) / det);

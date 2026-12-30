@@ -72,7 +72,7 @@ export function Library({ spec, random, onLoad, onRandom, onRoutine, onRandomOpt
                   onClick={() => onLoad(example.spec)}
                 >
                   <span>{example.name}</span>
-                  <code>{example.spec.siteswap}</code>
+                  <code>{example.detail ?? example.spec.siteswap}</code>
                 </button>
               </li>
             ))}

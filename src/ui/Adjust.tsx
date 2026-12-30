@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  arrange, SURFACE_PRESETS, type Formation, type Pattern, type PatternSpec, type PropKind, type Stance, type SurfaceSpec,
+  arrange, noteName, noteOf, SURFACE_PRESETS, type Formation, type Pattern, type PatternSpec, type PropKind, type Stance, type SurfaceSpec,
 } from '../core';
 import { DEFAULT_SPACING } from '../core/pattern';
 import type { Look } from '../render/stage';
@@ -32,7 +32,9 @@ const PROPS: Record<string, PropKind[]> = {
   mixed: ['ball', 'club', 'ring'],
 };
 
-const MAX_SURFACES = 6;
+const MAX_SURFACES = 10;
+/** The notes on offer, from C3 to C6. */
+const NOTES = Array.from({ length: 37 }, (_, i) => 48 + i);
 
 export function Adjust({ spec, pattern, look, onChange, onLook }: Props) {
   const seconds = (value: number) => `${value.toFixed(2)} s`;
@@ -172,6 +174,16 @@ function Surfaces({ spec, onChange }: Pick<Props, 'spec' | 'onChange'>) {
             <NumberField label="Height" value={surface.y} onChange={(y) => set(i, { y })} />
             <NumberField label="Depth" value={surface.z} onChange={(z) => set(i, { z })} />
             <NumberField label="Size" value={surface.size} min={0.1} max={10} onChange={(size) => set(i, { size })} />
+            <label className="number">
+              <span>Note</span>
+              <select
+                value={surface.note ?? ''}
+                onChange={(e) => set(i, { note: e.target.value ? Number(e.target.value) : undefined })}
+              >
+                <option value="">Auto ({noteName(noteOf([...surfaces.slice(0, i), {}], i))})</option>
+                {NOTES.map((n) => <option key={n} value={n}>{noteName(n)}</option>)}
+              </select>
+            </label>
           </div>
         </details>
       ))}

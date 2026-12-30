@@ -11,6 +11,7 @@ import { Discover } from './Discover';
 import { Ladder } from './Ladder';
 import { Library } from './Library';
 import { fromQuery, toQuery } from './link';
+import { Score } from './Score';
 import { Touching } from './Touching';
 import { Transport } from './Transport';
 import { useFullscreen } from './useFullscreen';
@@ -23,7 +24,7 @@ import { useStored } from './useStored';
 type Tab = 'patterns' | 'adjust' | 'discover';
 const TABS: [Tab, string][] = [['patterns', 'Patterns'], ['adjust', 'Adjust'], ['discover', 'Discover']];
 
-const FIRST = EXAMPLES[0].examples[0].spec;
+const FIRST = DEFAULT_SPEC;
 /** Real juggling is too quick to follow, so start at half speed. */
 const DEFAULT_SPEED = 0.5;
 const DEFAULT_LOOK: Omit<Look, 'theme'> = { palette: 'mixed', figure: true, trails: true, paths: false, glow: true };
@@ -37,6 +38,12 @@ function compile(spec: PatternSpec): Compiled {
     if (error instanceof PatternError) return { error };
     throw error;
   }
+}
+
+/** What a long pattern from the library is called, since its siteswap says little. */
+function titleOf(spec: PatternSpec): string | undefined {
+  const link = toQuery(spec);
+  return EXAMPLES.flatMap((g) => g.examples).find((e) => e.detail && toQuery(e.spec) === link)?.name;
 }
 
 /** Keeps the pattern in the address bar, or nothing for a routine. Embedded pages may not be allowed to, and can do without. */
@@ -113,15 +120,17 @@ export function App() {
   useEffect(() => stage?.setLook(look), [stage, look]);
   useEffect(() => stage?.setPlaying(playing), [stage, playing]);
   useEffect(() => stage?.setSpeed(speed), [stage, speed]);
-  useMusic(sound, stage, pattern, tints, speed, playing);
+  useMusic(sound, stage, pattern, speed, playing);
   // The controls go dark along with the scene.
   useEffect(() => {
     document.documentElement.toggleAttribute('data-glow', look.glow);
   }, [look.glow]);
 
+  const song = pattern.isSong;
+  const title = useMemo(() => (song ? (titleOf(pattern.spec) ?? 'A tune') : undefined), [pattern, song]);
   useEffect(() => {
-    document.title = `${act ? 'Endless routine' : pattern.spec.siteswap} · Gunswap`;
-  }, [pattern, act]);
+    document.title = `${act ? 'Endless routine' : (title ?? pattern.spec.siteswap)} · Gunswap`;
+  }, [pattern, act, title]);
 
   /** Opens a pattern, so that the back button returns to the one before. */
   const load = useCallback((next: PatternSpec) => {
@@ -130,6 +139,8 @@ export function App() {
     setSpec(next);
     setOpened((n) => n + 1);
     setPlaying(true);
+    // A song is nothing without its sound.
+    if (next.surfaces.some((s) => s.note !== undefined)) setSound(true);
   }, []);
 
   const routine = () => {
@@ -223,7 +234,7 @@ export function App() {
   return (
     <div className="app" data-menu={menu || undefined} data-idle={idle || undefined}>
       <main>
-        <canvas ref={canvas} aria-label={`Animation of ${pattern.spec.siteswap}`} />
+        <canvas ref={canvas} aria-label={`Animation of ${title ?? pattern.spec.siteswap}`} />
         <div className="corner controls">
           <button type="button" onClick={surprise}>Random</button>
           <IconButton icon="diagram" label="Throw diagram" on={diagram} onClick={() => setDiagram(!diagram)} />
@@ -252,6 +263,9 @@ export function App() {
                 }}
               />
             )}
+            {song && !sound && (
+              <button type="button" className="hint" onClick={() => setSound(true)}>Turn on the sound to hear it</button>
+            )}
             {sound && !pattern.hasBounces && (
               <p>{act ? 'Listen out for the bounces' : 'Sound comes from bounces, and there are none here'}</p>
             )}
@@ -261,7 +275,7 @@ export function App() {
           <Transport
             {...{ stage, pattern, playing, speed }}
             diagram={diagram ? <Ladder {...{ stage, pattern }} palette={look.palette} tints={tints} onEdit={edit} /> : undefined}
-            caption={act && <Caption {...{ stage, pattern, act }} />}
+            caption={act ? <Caption {...{ stage, pattern, act }} /> : song && <Score {...{ stage, pattern, title }} />}
             onPlaying={setPlaying}
             onSpeed={setSpeed}
           />

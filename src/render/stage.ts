@@ -321,7 +321,7 @@ export class Stage {
         this.props.setPose(i, pose);
       }
       for (const figure of this.figures) figure.update(time);
-      this.surfaces?.setPresence(pattern.bouncing(time));
+      this.surfaces?.update(time);
       this.trails?.update(time, this.camera.position, this.canvas.height);
     }
     this.fill.position.copy(this.camera.position);
@@ -356,7 +356,7 @@ export class Stage {
     const { theme } = this;
     const colors = colorsOf(pattern, look.palette, this.cue?.tints);
     this.props = new PropMeshes(pattern, colors, materials, look.glow);
-    this.surfaces = new SurfaceMeshes(pattern.surfaces, materials);
+    this.surfaces = new SurfaceMeshes(pattern, materials);
     // Shadows are for judging where props meet a surface, so there are none without one.
     this.sun.castShadow = pattern.surfaces.length > 0;
     if (look.glow) this.trails = new LightTrails(pattern, colors);
@@ -415,11 +415,12 @@ export class Stage {
     const { camera, controls, bounds, view } = this;
     const company = this.framing?.sampleInto(bounds, this.time) ?? 0;
     const center = bounds.getCenter(new Vector3());
-    const [first] = this.pattern.frames;
+    const { frames: [first], isSong } = this.pattern;
     // Look down on a group, so that nobody stands in front of anyone else.
     const height = this.pattern.jugglerCount > 2 ? 0.55 : 0.16;
     const directions: Record<View, Vec3> = {
-      front: { x: 0.12, y: 0.1, z: -1 },
+      // High enough to see which panel is which in a song.
+      front: { x: isSong ? 0 : 0.12, y: isSong ? 0.5 : 0.1, z: -1 },
       side: { x: 1, y: height, z: -0.18 },
       juggler: first.direction({ x: 0, y: 0.12, z: 1 }),
       top: { x: 0, y: 1, z: 0.001 },
