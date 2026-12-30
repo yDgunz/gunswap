@@ -8,7 +8,7 @@ interface Props {
   playing: boolean;
   speed: number;
   /** What is being juggled, if it has a name. */
-  title?: string;
+  title?: ReactNode;
   /** Takes the place of the siteswap above the scrubber. */
   diagram?: ReactNode;
   /** For a routine, says what is going on instead of spelling it all out. */

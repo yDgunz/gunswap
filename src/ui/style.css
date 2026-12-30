@@ -61,10 +61,10 @@ main .controls { pointer-events: auto; transition: opacity 0.25s; }
 .corner > div { display: flex; flex-wrap: nowrap; gap: 6px; }
 .corner > div:last-child { margin-left: auto; }
 .corner .choice { gap: 2px; background: var(--panel); }
-.corner .choice button { min-height: 32px; display: flex; align-items: center; gap: 6px; }
+.corner .choice button { min-height: 32px; white-space: pre; }
 .corner .choice button:not([aria-pressed='true']) { background: none; }
 .corner .choice button[aria-pressed='true'] { background: var(--strong); color: var(--on-strong); box-shadow: none; }
-.corner .choice svg { width: 15px; height: 15px; margin: 0; }
+.corner .choice svg { display: inline-block; width: 15px; height: 15px; margin: 0 0 0 2px; vertical-align: -2px; }
 .corner .icon { position: relative; }
 /* Says what an icon is for as soon as it is pointed at. Touch screens have no pointing. */
 @media (hover: hover) {
@@ -232,3 +232,23 @@ dl.help { display: grid; gap: 8px; font-size: 13px; }
   input[type='text'], input[type='number'], select { font-size: 16px; }
 }
 .help.brief div { display: grid; grid-template-columns: 64px 1fr; align-items: baseline; }
+
+/* On phones the toolbar has to fit on one line, so it is down to its essentials. */
+.tight { display: none; }
+.corner > div > .roomy { display: contents; }
+@media (max-width: 600px) {
+  .roomy, .corner > div > .roomy { display: none; }
+  .tight { display: revert; }
+  .corner { flex-wrap: nowrap; gap: 8px; }
+  .corner > div { gap: 5px; }
+  .corner .choice { gap: 2px; }
+  .corner .choice button { min-height: 34px; padding: 0 10px; }
+  .corner button { min-height: 40px; }
+  .corner .opener { width: 38px; padding: 0; }
+  .brand h1 { margin-right: auto; }
+  .title { min-height: 0; }
+}
+@media (max-width: 370px) {
+  .corner .choice svg { display: none; }
+  .corner .icon, .corner .opener { width: 35px; }
+}

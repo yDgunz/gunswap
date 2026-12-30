@@ -279,9 +279,11 @@ export function App() {
         <canvas ref={canvas} aria-label={`Animation of ${title && !isRandom ? title : pattern.spec.siteswap}`} />
         <div className="corner controls">
           <div className="choice" role="group" aria-label="What to juggle">
-            <button type="button" aria-pressed={!!act} title="A show that never ends or repeats (E)" onClick={() => routine()}>Endless routine</button>
-            <button type="button" aria-pressed={isRandom && !act} title={isRandom ? 'Another random pattern (R)' : 'A random pattern (R)'} onClick={() => surprise()}>
-              Random pattern <Icon icon="again" />
+            <button type="button" aria-pressed={!!act} aria-label="Endless routine" title="A show that never ends or repeats (E)" onClick={() => routine()}>
+              Endless<span className="roomy"> routine</span>
+            </button>
+            <button type="button" aria-pressed={isRandom && !act} aria-label="Random pattern" title={isRandom ? 'Another random pattern (R)' : 'A random pattern (R)'} onClick={() => surprise()}>
+              Random<span className="roomy"> pattern</span> <Icon icon="again" />
             </button>
           </div>
           <div>
@@ -289,15 +291,18 @@ export function App() {
             <IconButton icon="glow" label="Light painting" shortcut="L" on={look.glow} onClick={() => setLook({ glow: !look.glow })} />
             <IconButton icon="sound" label="Sound of bounces" shortcut="S" on={sound} onClick={() => setSound(!sound)} />
             {fullscreen.available && (
-              <IconButton
-                icon={fullscreen.on ? 'leave' : 'fullscreen'}
-                label={fullscreen.on ? 'Leave full screen' : 'Full screen'}
-                shortcut="F"
-                onClick={fullscreen.toggle}
-              />
+              <span className="roomy">
+                <IconButton
+                  icon={fullscreen.on ? 'leave' : 'fullscreen'}
+                  label={fullscreen.on ? 'Leave full screen' : 'Full screen'}
+                  shortcut="F"
+                  onClick={fullscreen.toggle}
+                />
+              </span>
             )}
-            <button type="button" aria-expanded={menu} aria-controls="menu" aria-label={menu ? 'Close menu' : 'Menu'} onClick={() => setMenu(!menu)}>
-              {menu ? 'Close' : 'Menu'}
+            <button type="button" className="opener" aria-expanded={menu} aria-controls="menu" aria-label={menu ? 'Close menu' : 'Menu'} onClick={() => setMenu(!menu)}>
+              <span className="roomy">{menu ? 'Close' : 'Menu'}</span>
+              <span className="tight"><Icon icon={menu ? 'close' : 'menu'} /></span>
             </button>
           </div>
         </div>
@@ -323,7 +328,9 @@ export function App() {
         </div>
         {stage && (
           <Transport
-            {...{ stage, pattern, playing, speed, title }}
+            {...{ stage, pattern, playing, speed }}
+            // The buttons at the top say so too, and small screens have no room to say it twice.
+            title={act || isRandom ? <span className="roomy">{title}</span> : title}
             diagram={diagram ? <Ladder {...{ stage, pattern }} palette={look.palette} tints={tints} onEdit={edit} /> : undefined}
             caption={act ? <Caption {...{ stage, pattern, act }} /> : song && <Score {...{ stage, pattern }} />}
             onPlaying={setPlaying}
@@ -336,6 +343,11 @@ export function App() {
         <header className="top">
           <div className="brand">
             <h1>Gunswap</h1>
+            {fullscreen.available && (
+              <button type="button" className="quiet tight" onClick={fullscreen.toggle}>
+                {fullscreen.on ? 'Leave full screen' : 'Full screen'}
+              </button>
+            )}
             <button type="button" className="quiet" onClick={share} disabled={!!error}>
               {copied ? 'Copied' : 'Copy link'}
             </button>
@@ -404,6 +416,8 @@ const ICONS = {
   sound: 'M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0M19 16a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0',
   fullscreen: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
   again: 'M19 12a7 7 0 1 1-2.2-5.1M19 3.5V8h-4.5',
+  menu: 'M4 7h16M4 12h16M4 17h16',
+  close: 'M6 6l12 12M18 6L6 18',
   leave: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
 };
 

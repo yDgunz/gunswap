@@ -3,7 +3,7 @@ import { createPropPose, type Frame, type Pattern } from '../core';
 
 /** The space a juggler takes up. */
 export function expandByJuggler(box: Box3, frame: Frame): void {
-  for (const x of [-0.45, 0.45])
+  for (const x of [-0.38, 0.38])
     for (const y of [0.85, 1.78]) box.expandByPoint(frame.point({ x, y, z: 0.35 }) as Vector3);
 }
 

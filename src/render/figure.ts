@@ -7,6 +7,10 @@ const { armRadius } = BODY;
 const HEAD = new SphereGeometry(0.098, 48, 32).scale(0.84, 1.13, 0.94);
 const TORSO = torso();
 const UPPER_ARM = limb(armRadius.shoulder, armRadius.elbow, BODY.upperArm);
+/** Joins the arm to the torso, wherever the shoulder has rolled to. */
+const COLLAR = limb(armRadius.shoulder, armRadius.shoulder, 0.09);
+/** Where it starts from, inside the torso. */
+const COLLAR_ROOT = { x: 0.115, y: BODY.shoulder.y - 0.005, z: BODY.shoulder.z };
 const FOREARM = limb(armRadius.elbow, armRadius.wrist, BODY.forearm);
 /** A cupped palm for balls, and a closed fist for things with a handle. */
 const PALM = new SphereGeometry(1, 32, 24).scale(0.036, 0.018, 0.048);
@@ -20,6 +24,7 @@ const FIST_FIT = { wrist: 0.02, gap: 0 };
 
 interface Arm {
   side: Side;
+  collar: Mesh;
   upper: Mesh;
   fore: Mesh;
   hand: Mesh;
@@ -37,6 +42,7 @@ export class Figure extends Group {
   private readonly pose: HandPose = createHandPose();
   private readonly wrist = new Vector3();
   private readonly shoulder = new Vector3();
+  private readonly root = new Vector3();
   private readonly elbow = new Vector3();
   private readonly basis = new Matrix4();
   private readonly right = new Vector3();
@@ -57,11 +63,12 @@ export class Figure extends Group {
     this.arms = (['left', 'right'] as const).map((side) => {
       const arm: Arm = {
         side,
+        collar: mesh(COLLAR, material),
         upper: mesh(UPPER_ARM, material),
         fore: mesh(FOREARM, material),
         hand: mesh(cupped ? PALM : FIST, material),
       };
-      this.add(arm.upper, arm.fore, arm.hand);
+      this.add(arm.collar, arm.upper, arm.fore, arm.hand);
       return arm;
     });
   }
@@ -77,9 +84,12 @@ export class Figure extends Group {
     for (const arm of this.arms) {
       this.pattern.sampleHand(this.pose, this.juggler, arm.side, time);
       this.placeHand(arm.hand, this.pose);
-      const { shoulder, elbow } = solveArm(frame.local(this.wrist), arm.side === 'left' ? -1 : 1);
+      const side = arm.side === 'left' ? -1 : 1;
+      const { shoulder, elbow } = solveArm(frame.local(this.wrist), side);
+      this.root.copy(frame.point({ ...COLLAR_ROOT, x: COLLAR_ROOT.x * side }) as Vector3);
       this.shoulder.copy(frame.point(shoulder) as Vector3);
       this.elbow.copy(frame.point(elbow) as Vector3);
+      span(arm.collar, this.root, this.shoulder, 0.09);
       span(arm.upper, this.shoulder, this.elbow, BODY.upperArm);
       span(arm.fore, this.elbow, this.wrist, BODY.forearm);
     }
