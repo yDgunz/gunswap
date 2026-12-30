@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildSchedule, DEFAULT_SEARCH, Machine, parseSiteswap, Pattern, randomPattern, searchSiteswaps, stateOf,
+  buildSchedule, DEFAULT_SEARCH, hasCollisions, Machine, parseSiteswap, Pattern, randomPattern, searchSiteswaps, stateOf,
   type SearchOptions,
 } from '../src/core';
 import { parseHandPaths } from '../src/core/handPath';
@@ -74,6 +74,7 @@ describe('randomPattern', () => {
         const spec = randomPattern({ style, mode, props }, random);
         const pattern = new Pattern(spec);
         expect(pattern.props).toHaveLength(props);
+        expect(hasCollisions(pattern)).toBe(false);
         expect(spec.props).toEqual([style === 'bounce' ? 'ball' : style]);
         expect(spec.siteswap.includes('B')).toBe(style === 'bounce');
         expect(spec.siteswap).not.toMatch(/B(\{.\})?B/);

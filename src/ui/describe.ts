@@ -1,4 +1,4 @@
-import { Machine, stateOf, type Pattern } from '../core';
+import { countCollisions, Machine, stateOf, type Pattern } from '../core';
 
 const MAX_DEPTH = 12;
 
@@ -10,6 +10,9 @@ export function describe(pattern: Pattern): string {
     ...(jugglerCount > 1 ? [`${jugglerCount} jugglers`] : []),
     `${notation.length} beat${notation.length === 1 ? '' : 's'}`,
   ];
+
+  const collisions = countCollisions(pattern);
+  facts.push(collisions ? `props touch ${collisions === 1 ? 'once' : `${collisions} times`}` : 'no collisions');
 
   const highest = Math.max(...schedule.visits.flatMap((v) => v.tosses.map((t) => t.spec.value)));
   const depth = Math.max(highest, props.length + 1);

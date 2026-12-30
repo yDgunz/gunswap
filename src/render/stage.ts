@@ -31,6 +31,8 @@ export interface Cue {
   turn?: number;
   /** Where to start, in seconds. Acts take over from each other here. */
   start?: number;
+  /** How long the act before went on for, in seconds. */
+  lap?: number;
   /** Which colour each prop has, if not simply the next. */
   tints?: number[];
 }
@@ -174,7 +176,7 @@ export class Stage {
     // Keep the same point in the pattern when its timing is adjusted.
     const start = cue.start ?? 0;
     if (fresh) this.time = start;
-    else if (nextAct && this.pattern) this.time = start + ((this.time - start) % this.pattern.period);
+    else if (nextAct && this.pattern) this.time = start + ((this.time - start) % (cue.lap ?? this.pattern.period));
     else if (this.pattern) this.time *= pattern.spec.beat / this.pattern.spec.beat;
     this.pattern = pattern;
     this.measure(pattern);

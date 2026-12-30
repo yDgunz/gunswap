@@ -66,6 +66,13 @@ idea of searching over the throw velocity, but traces each path exactly by solvi
 plane, and refines it with Newton's method. It starts from throws aimed all over the first surface, collects the
 distinct solutions it reaches (lift, force, hyperlift, hyperforce) and picks the gentlest that fits.
 
+### Collisions
+
+`collide.ts` finds when props touch, by their real shapes: clubs are tapered rods, and rings are flat and hollow, so
+they can pass close side by side. It looks between frames as well as at them, so fast props can't slip through each
+other. Random patterns are thrown away if anything touches. Routines are too long for that, so each trick is tried out as
+it is added, and if anything touches it is entered another way, done with other hand paths, or swapped for another.
+
 ### Searching
 
 `machine.ts` treats siteswaps as walks through a graph of states. Async, sync and passing patterns differ only in

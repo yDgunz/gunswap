@@ -1,4 +1,4 @@
-import { countCollisions } from './collide';
+import { hasCollisions } from './collide';
 import { PatternError } from './errors';
 import { parseSiteswap, type Throw } from './notation';
 import { createPropPose, DEFAULT_SPEC, Pattern, type PatternSpec } from './pattern';
@@ -21,6 +21,8 @@ export interface Act {
   captions: Caption[];
   /** The beat on which this act looks just like any other with the same options. */
   handover: number;
+  /** For an act that is all the same: beats until it could be handed over again. Otherwise all of it. */
+  every?: number;
 }
 
 export interface Caption {
@@ -46,8 +48,12 @@ const PATHS: readonly Path[] = [
   ['(12,0,-12)(34,0,8)', 'drawing back'],
   ['(32)(16)', 'close columns'],
   ['(26,-8)(26,14)', 'lifting'],
+  ['(30)(25)', 'straight up and down'],
+  ['(45)(5)', 'long sweeps'],
 ];
-const PLAIN = PATHS[0];
+const PLAIN = PATHS[0][0];
+/** The ones that leave most room, for getting from one trick to another. */
+const ROOMY = ['(45)(5)', '(36)(-2)', '(40)(20)', '(28,24)(10,24)', '(45)(15)', '(30,0,8)(10,0,-14)', '(12,0,-12)(34,0,8)'];
 
 const TRICKS: Record<number, readonly string[]> = {
   3: ['3', '3', '3', '441', '531', '423', '51', '45141', '5241', '6231', '7131', '3C{C}T{C}'],
@@ -68,6 +74,8 @@ const PASSING: readonly (readonly [string, string, string])[] = [
 ];
 
 const SCENES = 7;
+/** Enough beats to be treated as a routine. */
+const PRELUDE = 60;
 /** Beats before the hands do something else, and in each part of an act with a partner. */
 const PHRASE = 8;
 /** A partner stands here, facing the first juggler. */
@@ -77,22 +85,20 @@ const STANCES = [
 ];
 /** Beats for the last act's throws, and the light they left behind, to be gone. */
 const CLEAR = 16;
+/** Ways to try to get into each trick before giving up on it. */
+const TRIES = 24;
 
-/**
- * Composes an act. Any with the same options can follow one another. More attempts take longer,
- * but leave fewer moments where props touch.
- */
-export function composeAct(options: RandomOptions = {}, random: () => number = Math.random, attempts = 4): Act {
-  let best: Act | undefined;
-  let fewest = Infinity;
-  for (let i = 0; (i < attempts || !best) && i < 50 && fewest > 1; i++) {
+/** Composes an act in which props never touch. Any with the same options can follow one another. */
+export function composeAct(options: RandomOptions = {}, random: () => number = Math.random): Act {
+  for (let i = 0; i < 100; i++) {
     const act = new Composer(options, random).compose();
-    const collisions = act && collisionsIn(act.spec);
-    if (act && collisions !== undefined && collisions < fewest) [best, fewest] = [act, collisions];
+    if (act) return act;
   }
-  if (!best) throw new PatternError('Couldn’t put a routine together from those choices.');
-  return best;
+  throw new PatternError('Couldn’t put a routine together from those choices.');
 }
+
+/** Just the beginning of any act with these options, to go round until one has been composed. */
+export const prelude = (options: RandomOptions = {}): Act => new Composer(options, Math.random).prelude();
 
 /** One beat of one juggler's part. */
 interface Beat {
@@ -105,16 +111,16 @@ type Landings = readonly boolean[];
 
 class Composer {
   /** Each juggler's throws, and the hand path for each that isn't empty. */
-  private readonly parts: { text: string[]; paths: string[] }[] = [
+  private parts: { text: string[]; paths: string[] }[] = [
     { text: [], paths: [] },
     { text: [], paths: [] },
   ];
-  private readonly captions: Caption[] = [];
+  private captions: Caption[] = [];
   private readonly setting: PatternSpec;
   private readonly start: number;
+  /** The hand path to begin with, and to return to between tricks. */
+  private readonly home: string;
   private readonly bounceChance: number;
-  /** Tricks that have had their turn. */
-  private readonly done = new Set<string>();
   private landings: Landings[] = [];
   private beat = 0;
 
@@ -128,15 +134,26 @@ class Composer {
       surfaces: this.bounceChance ? SURFACE_PRESETS.floor : [],
       beat: style === 'club' ? 0.28 : 0.26,
     };
+    this.home = (rehearse(String(this.start), this.setting)[0] ?? PATHS[0])[0];
+  }
+
+  prelude(): Act {
+    const { start, setting, home } = this;
+    return {
+      spec: { ...setting, siteswap: String(start).repeat(PRELUDE), path: home, jugglers: STANCES.slice(0, 1) },
+      captions: [{ beat: 0, siteswap: String(start), note: openingNote(start) }],
+      handover: CLEAR,
+      every: 2,
+    };
   }
 
   compose(): Act | undefined {
     const { start, options, random } = this;
     const opening = [beatsOf(String(start)), REST];
     this.landings = landingsOf(opening);
-    this.caption(String(start), start % 2 ? 'cascade' : 'fountain');
+    this.caption(String(start), openingNote(start));
     // Everything in the air at the handover has to land before the tricks begin.
-    this.perform(opening, CLEAR + 4 + Math.max(4, start), [PLAIN[0], PLAIN[0]]);
+    this.perform(opening, CLEAR + 4 + Math.max(4, start), [this.home, PLAIN]);
 
     const partnerChance = { passing: 1, async: 0, sync: 0 }[options.mode ?? 'passing'] && (options.mode ? 1 : 0.6);
     const visit = random() < partnerChance ? 2 + Math.floor(random() * (SCENES - 3)) : -1;
@@ -149,65 +166,109 @@ class Composer {
         if (!this.partner()) return undefined;
         count = Math.max(least, 3);
       }
-      if (scene === change || random() < 0.35) {
-        const up = count <= least || (count < most && random() < 0.6);
-        count += up ? 1 : -1;
-      }
-      if (!this.trick(count, scene === SCENES - 2 && !this.captions.some((c) => c.siteswap.includes('B')))) return undefined;
+      let next = count;
+      if (scene === change || random() < 0.35) next += count <= least || (count < most && random() < 0.6) ? 1 : -1;
+      const mustBounce = this.bounceChance > 0 && scene >= SCENES - 2 && !this.captions.some((c) => c.siteswap.includes('B'));
+      // If a trick can't be fitted in, the show goes on without it.
+      if (this.trick(next, mustBounce || random() < this.bounceChance)) count = next;
+      else if (scene === change || (mustBounce && scene === SCENES - 1)) return undefined;
     }
-    if (!this.join(landingsOf(opening))) return undefined;
-    // Hands alternate, so an odd act would begin the next one with the wrong hand.
-    if (this.beat % 2) this.padOpening(opening[0][0].text);
-    return {
-      spec: { ...this.setting, ...this.write(), jugglers: this.hasPartner ? STANCES : STANCES.slice(0, 1) },
-      captions: this.captions,
-      handover: CLEAR,
+    if (this.captions.length < SCENES) return undefined;
+    const finish = (attempt: number) => {
+      if (!this.join(landingsOf(opening), attempt)) return false;
+      // Hands alternate, so an odd act would begin the next one with the wrong hand.
+      if (this.beat % 2) this.padOpening(opening[0][0].text);
+      return !collides(this.write());
     };
+    if (!this.attempt(finish, TRIES)) return undefined;
+    return { spec: this.write(), captions: this.captions, handover: CLEAR };
+  }
+
+  /** Tries something until it works out, putting everything back in between. */
+  private attempt(action: (attempt: number) => boolean, tries: number): boolean {
+    const { parts, captions, landings, beat } = this;
+    for (let i = 0; i < tries; i++) {
+      this.parts = parts.map(({ text, paths }) => ({ text: [...text], paths: [...paths] }));
+      this.captions = captions.map((c) => ({ ...c }));
+      this.landings = landings;
+      this.beat = beat;
+      if (action(i)) return true;
+    }
+    Object.assign(this, { parts, captions, landings, beat });
+    return false;
+  }
+
+  /** Adds something to the act, in a way that keeps props from touching. */
+  private settle(add: (attempt: number) => boolean, tries: number): boolean {
+    // Until they land, earlier throws can still be hit by new ones.
+    const from = Math.max(0, this.beat - DEPTH);
+    return this.attempt((i) => add(i) && !this.collidesSince(from), tries);
+  }
+
+  /** Whether anything touches from a beat until now. The way back to the start is still a sketch. */
+  private collidesSince(from: number): boolean {
+    const { parts, captions, landings, beat, setting } = this;
+    this.parts = parts.map(({ text, paths }) => ({ text: [...text], paths: [...paths] }));
+    const opening = [beatsOf(String(this.start)), REST];
+    const closed = this.join(landingsOf(opening), 0);
+    const spec = this.write();
+    Object.assign(this, { parts, captions, landings, beat });
+    return !closed || collides(spec, { from: from * setting.beat, to: beat * setting.beat });
   }
 
   private get hasPartner(): boolean {
     return this.parts[1].text.some((t) => t !== '0');
   }
 
-  /** One juggler and one siteswap, with a change of hand path halfway. */
-  private trick(count: number, mustBounce: boolean): boolean {
-    const bounce = this.bounceChance > 0 && (mustBounce || this.random() < this.bounceChance);
-    let chosen: { siteswap: string; paths: readonly Path[] } | undefined;
-    for (let i = 0; i < 8 && !chosen; i++) {
-      const plain = this.pick(TRICKS[count]);
+  /** One juggler and one siteswap, with a change of hand path halfway if possible. */
+  private trick(count: number, bounce: boolean): boolean {
+    const old = new Set(this.captions.map((c) => c.siteswap));
+    const choices = TRICKS[count]
       // Lower throws come back up too soon to go by way of the floor.
-      const siteswap = bounce ? plain.replace(/(?<!\{)[5-9a-f]/g, '$&B') : plain;
-      if ((bounce && siteswap === plain) || this.done.has(siteswap)) continue;
-      const clean = rehearse(siteswap, this.setting);
-      if (clean.length) chosen = { siteswap, paths: shuffled(clean, this.random).slice(0, 2) };
+      .map((plain) => ({ plain, siteswap: bounce ? plain.replace(/(?<!\{)[5-9a-f]/g, '$&B') : plain }))
+      .filter(({ plain, siteswap }) => !(bounce && siteswap === plain) && !old.has(nameOf(siteswap)));
+    for (const { siteswap } of shuffled(choices, this.random).slice(0, 4)) {
+      const paths = shuffled(rehearse(siteswap, this.setting), this.random);
+      if (paths.length === 0) continue;
+      const part = [beatsOf(siteswap), REST];
+      const beats = Math.ceil(PHRASE / part[0].length) * part[0].length;
+      const phrase = ([path, note]: Path) => {
+        const style = siteswap.includes('B') ? 'off the floor, ' : siteswap.includes('{') ? 'claws, ' : '';
+        this.caption(nameOf(siteswap), style + note);
+        this.perform(part, beats, [path, PLAIN]);
+      };
+      let first = 0;
+      const begin = (attempt: number) => {
+        first = attempt % paths.length;
+        if (!this.join(landingsOf(part), attempt)) return false;
+        phrase(paths[first]);
+        return true;
+      };
+      if (!this.settle(begin, TRIES)) continue;
+      const others = paths.filter((_, i) => i !== first);
+      this.settle((attempt) => {
+        phrase(others[attempt]);
+        return true;
+      }, others.length);
+      return true;
     }
-    chosen ??= { siteswap: TRICKS[count][0], paths: [PLAIN] };
-
-    this.done.add(chosen.siteswap);
-
-    const part = [beatsOf(chosen.siteswap), REST];
-    if (!this.join(landingsOf(part))) return false;
-    for (const [path, note] of chosen.paths) {
-      const label = chosen.siteswap.includes('B') ? `off the floor, ${note}` : note;
-      this.caption(chosen.siteswap.replace(/[CT]\{C\}/g, ''), chosen.siteswap.includes('{') ? `claws, ${note}` : label);
-      this.perform(part, Math.ceil(PHRASE / part[0].length) * part[0].length, [path, PLAIN[0]]);
-    }
-    return true;
+    return false;
   }
 
   /** Someone joins in, juggles, passes for a while and leaves again. */
   private partner(): boolean {
-    const together = [beatsOf('3'), beatsOf('3')];
-    if (!this.join(landingsOf(together))) return false;
-    this.caption('3', 'a partner joins');
-    this.perform(together, PHRASE - 2, [PLAIN[0], PLAIN[0]]);
-    for (const [a, b, note] of shuffled(PASSING, this.random).slice(0, 2)) {
+    const section = (a: string, b: string, note: string, beats: number) => {
       const part = [beatsOf(a), beatsOf(b)];
-      if (!this.join(landingsOf(part))) return false;
-      this.caption(`<${a}|${b}>`, note);
-      this.perform(part, Math.ceil(12 / part[0].length) * part[0].length, [PLAIN[0], PLAIN[0]]);
-    }
-    return true;
+      return this.settle((attempt) => {
+        if (!this.join(landingsOf(part), attempt)) return false;
+        this.caption(a === b && beats < PHRASE ? a : `<${a}|${b}>`, note);
+        this.perform(part, Math.ceil(beats / part[0].length) * part[0].length, [PLAIN, PLAIN]);
+        return true;
+      }, TRIES);
+    };
+    if (!section('3', '3', 'a partner joins', PHRASE - 2)) return false;
+    const passed = shuffled(PASSING, this.random).filter(([a, b, note], i) => i < 2 && section(a, b, note, 12));
+    return passed.length > 0;
   }
 
   private caption(siteswap: string, note: string): void {
@@ -230,12 +291,18 @@ class Composer {
     part.paths.push(...throws.filter((t) => t !== '0').map((_, i) => cycle[i % cycle.length]));
   }
 
-  /** Gets everyone from where they are to the start of the next part, in as few beats as possible. */
-  private join(goal: Landings[]): boolean {
-    for (let beats = 0; beats <= 14; beats++) {
-      const links = goal.map((to, j) => link(this.landings[j], to, beats));
-      if (links.some((l) => !l)) continue;
-      links.forEach((l, j) => this.add(j, l!, PLAIN[0]));
+  /**
+   * Gets everyone from where they are to the start of the next part. The first attempt does so in as
+   * few beats as possible, and later ones by any other way that isn't much longer.
+   */
+  private join(goal: Landings[], attempt: number): boolean {
+    let spare = Math.floor(this.random() * Math.min(5, 1 + attempt / 4));
+    const path = attempt < 3 ? this.home : this.pick(ROOMY);
+    const routes = goal.map((to, j) => routesBetween(this.landings[j], to, attempt ? this.random : undefined));
+    for (let beats = 0; beats <= LONGEST_LINK; beats++) {
+      const links = routes.map((route) => route(beats));
+      if (links.some((l) => !l) || spare-- > 0) continue;
+      links.forEach((l, j) => this.add(j, l!, path));
       this.beat += beats;
       this.landings = goal;
       return true;
@@ -245,17 +312,19 @@ class Composer {
 
   private padOpening(text: string): void {
     this.parts[0].text.unshift(text);
-    this.parts[0].paths.unshift(PLAIN[0]);
+    this.parts[0].paths.unshift(this.home);
     this.parts[1].text.unshift('0');
     this.beat++;
     for (const caption of this.captions.slice(1)) caption.beat++;
   }
 
-  private write(): { siteswap: string; path: string } {
+  private write(): PatternSpec {
     const starts = new Set(this.captions.map((c) => c.beat));
     const parts = this.hasPartner ? this.parts : this.parts.slice(0, 1);
     const texts = parts.map(({ text }) => text.map((t, i) => (i > 0 && starts.has(i) ? ` ${t}` : t)).join(''));
     return {
+      ...this.setting,
+      jugglers: STANCES.slice(0, parts.length),
       siteswap: texts.length > 1 ? `<${texts.join('|')}>` : texts[0],
       path: parts.map(({ paths }) => shorten(paths)).join('|'),
     };
@@ -265,6 +334,8 @@ class Composer {
     return items[Math.floor(this.random() * items.length)];
   }
 }
+
+const openingNote = (props: number): string => (props % 2 ? 'cascade' : 'fountain');
 
 /** A juggler's part, a beat at a time. Everything here is async, with one prop to a throw. */
 const beatsOf = (siteswap: string): Beat[] =>
@@ -286,44 +357,64 @@ function landingsOf(part: Beat[][]): Landings[] {
   return landings;
 }
 
-/**
- * Throws that lead from one state to another in exactly so many beats, bringing in or sending
- * off however many props make up the difference. A prop can only drop into an empty hand.
- */
-function link(from: Landings, to: Landings, beats: number): string[] | undefined {
-  const total = (s: Landings) => s.filter(Boolean).length;
-  const spare = total(to) - total(from);
-  interface Place {
-    state: Landings;
-    /** Props still to come in, or if negative to go out. */
-    spare: number;
-    throws: string[];
-  }
-  let places: Place[] = [{ state: from, spare, throws: [] }];
-  for (let n = 0; n < beats; n++) {
-    const next = new Map<string, Place>();
-    for (const { state, spare, throws } of places) {
-      const after = [...state.slice(1), false];
-      const go = (text: string, spare: number, landing?: number) => {
-        const result = landing === undefined ? after : after.map((s, i) => s || i === landing - 1);
-        const key = `${result.map(Number).join('')} ${spare}`;
-        if (!next.has(key)) next.set(key, { state: result, spare, throws: [...throws, text] });
-      };
-      const heights = range(1, 9).filter((h) => !after[h - 1]);
-      if (state[0]) {
-        for (const h of heights) go(String(h), spare, h);
-        if (spare < 0) go('5O', spare + 1);
-      } else {
-        if (spare > 0) for (const h of heights.filter((h) => h > 2)) go(`${h}I`, spare - 1, h);
-        go('0', spare);
-      }
-    }
-    places = [...next.values()];
-  }
-  return places.find((p) => p.spare === 0 && p.state.every((s, i) => s === to[i]))?.throws;
+const LONGEST_LINK = 16;
+const HIGHEST_LINK = 9;
+
+/** A state of the hands on the way from one part to another. */
+interface Place {
+  /** Bit n is set if a prop lands n beats from now. */
+  state: number;
+  /** Props still to come in, or if negative to go out. */
+  spare: number;
+  throws: { text: string; before: Place['throws'] } | undefined;
 }
 
-const range = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+/**
+ * Finds throws that lead from one state to another in a given number of beats, bringing in or sending
+ * off however many props make up the difference. A prop can only drop into an empty hand. With `random`
+ * they are any such throws, instead of always the same.
+ */
+function routesBetween(from: Landings, to: Landings, random?: () => number): (beats: number) => string[] | undefined {
+  const bits = (landings: Landings) => landings.reduce((sum, lands, i) => sum + (lands ? 1 << i : 0), 0);
+  const total = (landings: Landings) => landings.filter(Boolean).length;
+  const [start, goal] = [bits(from), bits(to)];
+  const upwards = Array.from({ length: HIGHEST_LINK }, (_, i) => i + 1);
+  const heights = random ? shuffled(upwards, random) : upwards;
+  const key = (state: number, spare: number) => (state << 5) + spare + 16;
+  const first: Place = { state: start, spare: total(to) - total(from), throws: undefined };
+  // Every place that can be reached in 0 beats, 1 beat, 2 beats...
+  const reached = [new Map([[key(first.state, first.spare), first]])];
+  const step = (places: Map<number, Place>) => {
+    const next = new Map<number, Place>();
+    for (const { state, spare, throws } of places.values()) {
+      const after = state >> 1;
+      const go = (text: string, state: number, spare: number) => {
+        const k = key(state, spare);
+        if (!next.has(k) || (random && random() < 0.3)) next.set(k, { state, spare, throws: { text, before: throws } });
+      };
+      const landing = (h: number) => 1 << (h - 1);
+      if (state & 1) {
+        for (const h of heights) if (!(after & landing(h))) go(String(h), after | landing(h), spare);
+        if (spare < 0) go('5O', after, spare + 1);
+      } else {
+        if (spare > 0) for (const h of heights) if (h > 2 && !(after & landing(h))) go(`${h}I`, after | landing(h), spare - 1);
+        go('0', after, spare);
+      }
+    }
+    return next;
+  };
+  return (beats) => {
+    while (reached.length <= beats) reached.push(step(reached.at(-1)!));
+    const end = reached[beats].get(key(goal, 0));
+    if (!end) return undefined;
+    const result: string[] = [];
+    for (let t = end.throws; t; t = t.before) result.unshift(t.text);
+    return result;
+  };
+}
+
+/** A trick as it is usually written, without how it is caught. */
+const nameOf = (siteswap: string): string => siteswap.replace(/[CT]\{C\}/g, '');
 
 const rehearsals = new Map<string, readonly Path[]>();
 
@@ -332,17 +423,18 @@ function rehearse(siteswap: string, setting: PatternSpec): readonly Path[] {
   const key = `${siteswap} ${setting.props} ${setting.beat}`;
   let clean = rehearsals.get(key);
   if (!clean) {
-    clean = PATHS.filter(([path]) => collisionsIn({ ...setting, siteswap, path }) === 0);
+    clean = PATHS.filter(([path]) => !collides({ ...setting, siteswap, path }));
     rehearsals.set(key, clean);
   }
   return clean;
 }
 
-function collisionsIn(spec: PatternSpec): number | undefined {
+/** Whether props touch. So do any that can't be juggled at all. */
+function collides(spec: PatternSpec, during?: { from: number; to: number }): boolean {
   try {
-    return countCollisions(new Pattern(spec), 8);
+    return hasCollisions(new Pattern(spec), during);
   } catch (error) {
-    if (error instanceof PatternError) return undefined;
+    if (error instanceof PatternError) return true;
     throw error;
   }
 }

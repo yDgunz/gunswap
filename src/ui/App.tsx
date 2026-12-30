@@ -96,11 +96,11 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const { turn, tints, handover = 0 } = act ?? {};
+  const { turn, tints, lap, handover = 0 } = act ?? {};
   const start = handover * pattern.spec.beat;
   useEffect(
-    () => stage?.show(pattern, { id: opened, turn, tints, start }),
-    // The start depends on the pattern, so there is no need to watch it.
+    () => stage?.show(pattern, { id: opened, turn, tints, lap, start }),
+    // The rest of these change along with the turn or the pattern, so there is no need to watch them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [stage, pattern, opened, turn, tints],
   );
