@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Pattern } from '../core';
 import type { Stage, View } from '../render/stage';
 
@@ -21,6 +21,15 @@ const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2];
 export function Transport({ stage, pattern, playing, speed, onPlaying, onSpeed }: Props) {
   const scrubber = useRef<HTMLInputElement>(null);
   const ticker = useRef<HTMLDivElement>(null);
+  const [current, setCurrent] = useState(stage.currentView);
+
+  useEffect(() => {
+    stage.onView = setCurrent;
+    setCurrent(stage.currentView);
+    return () => {
+      stage.onView = undefined;
+    };
+  }, [stage]);
 
   useEffect(() => {
     const throws = [...(ticker.current?.querySelectorAll<HTMLElement>('[data-beats]') ?? [])].map((element) => ({
@@ -77,7 +86,7 @@ export function Transport({ stage, pattern, playing, speed, onPlaying, onSpeed }
         </label>
         <div className="choice views" role="group" aria-label="Camera">
           {VIEWS.map(([view, name]) => (
-            <button key={view} type="button" onClick={() => stage.setView(view)}>{name}</button>
+            <button key={view} type="button" aria-pressed={view === current} onClick={() => stage.glideTo(view)}>{name}</button>
           ))}
         </div>
       </div>

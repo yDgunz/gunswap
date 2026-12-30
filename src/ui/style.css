@@ -106,6 +106,7 @@ h3 { font-size: 13px; font-weight: 600; margin: 14px 0 6px; }
 /* Six options look better as two even rows. */
 .choice:has(> :nth-child(6):last-child) { display: grid; grid-template-columns: repeat(3, 1fr); }
 .views { background: var(--panel); }
+.views button[aria-pressed='true'] { background: var(--fill); box-shadow: none; }
 @media (hover: hover) { .choice button:not([aria-pressed='true']):hover { background: none; color: var(--ink); } }
 
 .slider { display: grid; grid-template-columns: 1fr auto; font-size: 14px; }

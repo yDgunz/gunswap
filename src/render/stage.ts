@@ -1,5 +1,5 @@
 import {
-  Box3, Color, DirectionalLight, HemisphereLight, PCFShadowMap, PerspectiveCamera, Scene, Vector3,
+  Box3, Color, DirectionalLight, HemisphereLight, PCFShadowMap, PerspectiveCamera, Scene, Spherical, Vector3,
   WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -25,6 +25,39 @@ const FOV = 32;
 /** Closer and wider, as if standing just behind the juggler. */
 const JUGGLER_FOV = 58;
 
+/** How long the camera takes to move between views, in milliseconds. */
+const GLIDE_TIME = 600;
+
+/** Where the camera is: what it looks at, and which way and how far it stands back from that. */
+interface Shot {
+  target: Vector3;
+  offset: Spherical;
+  fov: number;
+}
+
+interface Glide {
+  from: Shot;
+  to: Shot;
+  start: number;
+}
+
+/** Swings around the target, instead of cutting through the juggler. */
+function between(from: Shot, to: Shot, t: number): Shot {
+  const mix = (a: number, b: number) => a + (b - a) * t;
+  let turn = to.offset.theta - from.offset.theta;
+  // Go the short way round.
+  turn -= Math.round(turn / (2 * Math.PI)) * 2 * Math.PI;
+  return {
+    target: from.target.clone().lerp(to.target, t),
+    offset: new Spherical(
+      mix(from.offset.radius, to.offset.radius),
+      mix(from.offset.phi, to.offset.phi),
+      from.offset.theta + turn * t,
+    ),
+    fov: mix(from.fov, to.fov),
+  };
+}
+
 /** Passing, and walls the juggler faces, are best seen from the side. */
 const bestView = (pattern: Pattern): View =>
   pattern.jugglerCount > 1 || pattern.surfaces.some((s) => s.normal.z > 0.7) ? 'side' : 'front';
@@ -36,6 +69,9 @@ const bestView = (pattern: Pattern): View =>
 export class Stage {
   /** Called on each rendered frame, for controls that follow playback. */
   onFrame?: (time: number) => void;
+
+  /** Called when the camera settles on a view, or leaves it because someone moved it. */
+  onView?: (view: View | undefined) => void;
 
   private speed = 1;
   private time = 0;
@@ -65,6 +101,7 @@ export class Stage {
   private view: View = 'front';
   /** Stop reframing once someone has taken hold of the camera. */
   private framed = true;
+  private glide?: Glide;
   private request = 0;
   private lastFrame = 0;
 
@@ -92,7 +129,12 @@ export class Stage {
     this.controls.minDistance = 0.3;
     this.controls.maxDistance = 25;
     this.controls.addEventListener('change', this.invalidate);
-    this.controls.addEventListener('start', () => (this.framed = false));
+    this.controls.addEventListener('start', () => {
+      this.framed = false;
+      this.glide = undefined;
+      this.showBodies();
+      this.onView?.(undefined);
+    });
 
     this.resizer = new ResizeObserver(() => this.resize());
     this.resizer.observe(canvas);
@@ -131,6 +173,22 @@ export class Stage {
     this.framed = true;
     this.frame();
     this.invalidate();
+    this.onView?.(view);
+  }
+
+  /** Like `setView`, but moves the camera there smoothly. */
+  glideTo(view: View): void {
+    const from = this.shot();
+    this.setView(view);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this.glide = { from, to: this.shot(), start: performance.now() };
+    this.setShot(from);
+    this.showBodies();
+  }
+
+  /** The view on show, if the camera hasn't been moved away from it. */
+  get currentView(): View | undefined {
+    return this.framed ? this.view : undefined;
   }
 
   setPlaying(playing: boolean): void {
@@ -188,10 +246,36 @@ export class Stage {
       this.lastFrame = now;
       this.invalidate();
     }
+    this.advanceGlide(now);
     this.controls.update();
     this.draw();
     this.onFrame?.(this.time);
   };
+
+  private shot(): Shot {
+    const { camera, controls } = this;
+    const offset = new Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+    return { target: controls.target.clone(), offset, fov: camera.fov };
+  }
+
+  private setShot({ target, offset, fov }: Shot): void {
+    this.controls.target.copy(target);
+    this.camera.position.setFromSpherical(offset).add(target);
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private advanceGlide(now: number): void {
+    if (!this.glide) return;
+    const { from, to, start } = this.glide;
+    const t = Math.min(1, Math.max(0, (now - start) / GLIDE_TIME));
+    this.setShot(between(from, to, t * t * (3 - 2 * t)));
+    if (t === 1) {
+      this.glide = undefined;
+      this.showBodies();
+    }
+    this.invalidate();
+  }
 
   private draw(): void {
     const { pattern, time, pose } = this;
@@ -292,6 +376,7 @@ export class Stage {
   private frame(): void {
     if (!this.pattern || this.bounds.isEmpty()) return;
     const { camera, controls, bounds, view } = this;
+    this.glide = undefined;
     const center = bounds.getCenter(new Vector3());
     const [first] = this.pattern.frames;
     // Look down on a group, so that nobody stands in front of anyone else.
@@ -314,9 +399,9 @@ export class Stage {
     this.showBodies();
   }
 
-  /** From the juggler's own view, their body would hide the pattern. */
+  /** From the juggler's own view, their body would hide the pattern. It stays until the camera gets there. */
   private showBodies(): void {
-    this.figures.forEach((figure, i) => (figure.body.visible = this.view !== 'juggler' || i > 0));
+    this.figures.forEach((figure, i) => (figure.body.visible = this.view !== 'juggler' || !!this.glide || i > 0));
   }
 
   /** How far back along `direction` every corner of the bounds comes into view. */
