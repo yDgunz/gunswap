@@ -1,4 +1,5 @@
 import { PatternError } from './errors';
+import { BODY } from './body';
 import { solveBounce } from './bounce';
 import { Flight } from './flight';
 import { parseHandPaths } from './handPath';
@@ -8,7 +9,7 @@ import {
   defaultTurns, gripDirectionInto, PROP_SHAPES, ringTurn, Spin, type AxisMotion, type PropKind,
 } from './props';
 import { buildSchedule, lcm, type Schedule, type Toss, type Visit } from './schedule';
-import { arrange, BODY, Frame, type Stance } from './stance';
+import { arrange, Frame, type Stance } from './stance';
 import { toSurface, type Surface, type SurfaceSpec } from './surface';
 import { add, addScaled, clamp, mod, normalize, scale, setInto, smoothstep, vec, type Vec3 } from './vec3';
 

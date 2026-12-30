@@ -25,14 +25,15 @@ const DEGREES = Math.PI / 180;
 export const PROP_SHAPES: Record<PropKind, PropShape> = {
   ball: { radius: 0.036, grip: 0, caught: 0, thrown: 0, resting: 0 },
   ring: { radius: 0.05, grip: 0.145, caught: 78 * DEGREES, thrown: 52 * DEGREES, resting: 62 * DEGREES },
-  club: { radius: 0.05, grip: 0.2, caught: 48 * DEGREES, thrown: -4 * DEGREES, resting: 22 * DEGREES },
+  // Held by the middle of the handle, and always tipped up a little.
+  club: { radius: 0.05, grip: 0.17, caught: 58 * DEGREES, thrown: 16 * DEGREES, resting: 34 * DEGREES },
 };
 
 /** The direction from hand to prop, in the juggler's frame, for an angle in the hand. */
 export function gripDirectionInto(out: Vec3, angle: number, side: number): void {
-  // Turned in slightly, so clubs point where the juggler is looking.
+  // Turned out slightly, in line with the forearms.
   const forwards = -Math.cos(angle);
-  out.x = 0.12 * side * forwards;
+  out.x = -0.1 * side * forwards;
   out.y = Math.sin(angle);
   out.z = forwards;
 }

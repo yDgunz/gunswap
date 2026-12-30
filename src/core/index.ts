@@ -2,6 +2,7 @@
  * The juggling library: siteswap notation, scheduling, physics and search.
  * It knows nothing about rendering or the DOM, and can be used on its own.
  */
+export * from './body';
 export * from './collide';
 export * from './errors';
 export * from './machine';
@@ -11,7 +12,7 @@ export { PROP_SHAPES, type PropKind } from './props';
 export { randomPattern } from './random';
 export * from './schedule';
 export * from './search';
-export { arrange, BODY, Frame, type Formation, type Stance } from './stance';
+export { arrange, Frame, type Formation, type Stance } from './stance';
 export * from './surface';
 export type { HandPose } from './handTrack';
 export type { Vec3 } from './vec3';

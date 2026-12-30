@@ -41,7 +41,7 @@ interface Turn {
 }
 
 /** Hands follow the props they catch and throw, but only up to this much overshoot, in metres. */
-const MAX_FOLLOW = 0.5;
+const MAX_FOLLOW = 0.42;
 /** How far a hand sinks below the straight line to its next catch. */
 const EMPTY_DIP = 0.035;
 

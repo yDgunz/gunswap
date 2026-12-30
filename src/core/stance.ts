@@ -9,15 +9,6 @@ export interface Stance {
 
 export type Formation = 'facing' | 'line' | 'side' | 'back';
 
-/** Proportions of the juggler, in metres, shared by hand paths and the figure that is drawn. */
-export const BODY = {
-  /** Height of y = 0 in a hand path. */
-  handHeight: 1.05,
-  shoulder: vec(0.205, 1.42, 0.25),
-  upperArm: 0.3,
-  forearm: 0.3,
-} as const;
-
 /** Arranges jugglers `spacing` metres apart. */
 export function arrange(count: number, formation: Formation, spacing: number): Stance[] {
   // Neighbours on a circle are `spacing` apart, which for two means either side of the middle.
@@ -63,5 +54,12 @@ export class Frame {
   point(v: Vec3): Vec3 {
     const d = this.direction(v);
     return vec(d.x + this.stance.x, d.y, d.z + this.stance.z);
+  }
+
+  /** The reverse of `point`. */
+  local(p: Vec3): Vec3 {
+    const x = p.x - this.stance.x;
+    const z = p.z - this.stance.z;
+    return vec(x * this.cos + z * this.sin, p.y, -x * this.sin + z * this.cos);
   }
 }

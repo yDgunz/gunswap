@@ -4,25 +4,22 @@ export interface SceneTheme {
   surface: string;
   line: string;
   handle: string;
-  shadow: number;
 }
 
 export const SCENE_THEMES: Record<'light' | 'dark', SceneTheme> = {
   light: {
     background: '#f3f4f6',
-    figure: '#d3d8e0',
+    figure: '#c9cfda',
     surface: '#c3c9d3',
     line: '#6b7280',
-    handle: '#ffffff',
-    shadow: 0.16,
+    handle: '#7d8696',
   },
   dark: {
     background: '#14161a',
-    figure: '#575e6b',
+    figure: '#4d5461',
     surface: '#3a404b',
     line: '#9aa3b2',
     handle: '#e8eaee',
-    shadow: 0.45,
   },
 };
 

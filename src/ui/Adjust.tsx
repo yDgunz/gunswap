@@ -99,7 +99,9 @@ export function Adjust({ spec, pattern, look, onChange, onLook }: Props) {
       <Section title="Show">
         <div className="toggles">
           <Toggle label="Juggler" value={look.figure} onChange={(figure) => onLook({ figure })} />
-          <Toggle label="Trails" value={look.trails} onChange={(trails) => onLook({ trails })} />
+          {spec.props.includes('ball') && (
+            <Toggle label="Trails" value={look.trails} onChange={(trails) => onLook({ trails })} />
+          )}
           <Toggle label="Paths" value={look.paths} onChange={(paths) => onLook({ paths })} />
         </div>
       </Section>

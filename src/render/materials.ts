@@ -1,4 +1,4 @@
-import { DoubleSide, LineBasicMaterial, MeshBasicMaterial, MeshStandardMaterial, ShadowMaterial } from 'three';
+import { DoubleSide, LineBasicMaterial, MeshBasicMaterial, MeshStandardMaterial } from 'three';
 import type { SceneTheme } from './theme';
 
 /**
@@ -7,9 +7,9 @@ import type { SceneTheme } from './theme';
  */
 export class Materials {
   /** White, for each instance to tint. */
-  readonly prop = new MeshStandardMaterial({ roughness: 0.5 });
+  readonly prop = new MeshStandardMaterial({ roughness: 0.42 });
   readonly handle = new MeshStandardMaterial({ roughness: 0.5 });
-  readonly figure = new MeshStandardMaterial({ roughness: 0.75 });
+  readonly figure = new MeshStandardMaterial({ roughness: 0.95 });
   readonly trail = new MeshBasicMaterial({
     vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide,
   });
@@ -18,18 +18,16 @@ export class Materials {
     roughness: 0.9, transparent: true, opacity: 0.55, side: DoubleSide, depthWrite: false,
   });
   readonly edge = new LineBasicMaterial({ transparent: true, opacity: 0.5 });
-  readonly ground = new ShadowMaterial();
 
   setTheme(theme: SceneTheme): void {
     this.handle.color.set(theme.handle);
     this.figure.color.set(theme.figure);
     this.surface.color.set(theme.surface);
     this.edge.color.set(theme.line);
-    this.ground.opacity = theme.shadow;
   }
 
   dispose(): void {
-    const { prop, handle, figure, trail, path, surface, edge, ground } = this;
-    for (const material of [prop, handle, figure, trail, path, surface, edge, ground]) material.dispose();
+    const { prop, handle, figure, trail, path, surface, edge } = this;
+    for (const material of [prop, handle, figure, trail, path, surface, edge]) material.dispose();
   }
 }

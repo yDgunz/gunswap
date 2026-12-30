@@ -15,6 +15,8 @@ type Tab = 'patterns' | 'adjust' | 'discover';
 const TABS: [Tab, string][] = [['patterns', 'Patterns'], ['adjust', 'Adjust'], ['discover', 'Discover']];
 
 const FIRST = EXAMPLES[0].examples[0].spec;
+/** Real juggling is too quick to follow, so start at half speed. */
+const DEFAULT_SPEED = 0.5;
 const LOOK_KEY = 'gunswap.look';
 const DEFAULT_LOOK: Omit<Look, 'theme'> = { palette: 'mixed', figure: true, trails: true, paths: false };
 
@@ -44,7 +46,7 @@ export function App() {
   const [opened, setOpened] = useState(0);
   const [tab, setTab] = useState<Tab>('patterns');
   const [playing, setPlaying] = useState(true);
-  const [speed, setSpeed] = useState(1);
+  const [speed, setSpeed] = useState(DEFAULT_SPEED);
   const [look, setLook] = useLook();
   const [copied, setCopied] = useState(false);
 

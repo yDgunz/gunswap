@@ -1,6 +1,6 @@
 import {
-  Box3, Color, DirectionalLight, HemisphereLight, Mesh, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Scene,
-  Vector3, WebGLRenderer,
+  Box3, Color, DirectionalLight, HemisphereLight, PCFShadowMap, PerspectiveCamera, Scene, Vector3,
+  WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createPropPose, type Pattern, type Vec3 } from '../core';
@@ -48,9 +48,10 @@ export class Stage {
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(FOV, 1, 0.05, 60);
   private readonly controls: OrbitControls;
-  private readonly sun = new DirectionalLight('#ffffff', 2.1);
+  private readonly sun = new DirectionalLight('#ffffff', 1.1);
+  /** Shines from the camera, so that whatever side is on view is evenly lit. */
+  private readonly fill = new DirectionalLight('#ffffff', 1.15);
   private readonly materials = new Materials();
-  private readonly ground = new Mesh(new PlaneGeometry(30, 30), this.materials.ground);
   private readonly resizer: ResizeObserver;
 
   private props?: PropMeshes;
@@ -74,15 +75,12 @@ export class Stage {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
 
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(1024, 1024);
-    this.sun.shadow.radius = 6;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.radius = 9;
     this.sun.shadow.bias = -0.0005;
     this.sun.shadow.normalBias = 0.01;
-    this.ground.rotation.x = -Math.PI / 2;
-    this.ground.position.y = -0.002;
-    this.ground.receiveShadow = true;
-    this.scene.add(this.sun, this.sun.target, new HemisphereLight('#ffffff', '#8f97a6', 1.9), this.ground);
+    this.scene.add(this.sun, this.sun.target, new HemisphereLight('#ffffff', '#c4c9d4', 1.75));
+    this.scene.add(this.fill, this.fill.target);
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
@@ -154,9 +152,9 @@ export class Stage {
     this.resizer.disconnect();
     this.controls.dispose();
     this.clear();
-    this.ground.geometry.dispose();
     this.materials.dispose();
     this.sun.dispose();
+    this.fill.dispose();
     this.renderer.dispose();
   }
 
@@ -188,6 +186,8 @@ export class Stage {
       for (const figure of this.figures) figure.update(time);
       this.trails?.update(time, this.camera.position);
     }
+    this.fill.position.copy(this.camera.position);
+    this.fill.target.position.copy(this.controls.target);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -215,6 +215,8 @@ export class Stage {
     const colorOf = PALETTES[look.palette];
     this.props = new PropMeshes(pattern, colorOf, materials);
     this.surfaces = new SurfaceMeshes(pattern.surfaces, materials);
+    // Shadows are for judging where props meet a surface, so there are none without one.
+    this.sun.castShadow = pattern.surfaces.length > 0;
     if (look.trails) this.trails = new Trails(pattern, colorOf, materials.trail);
     if (look.paths) {
       // A path shared by props of several colours is drawn in a neutral one.
@@ -254,7 +256,7 @@ export class Stage {
         bounds.expandByPoint(corner);
       }
     }
-    const largest = pattern.props.some((p) => p.kind === 'club') ? 0.28 : pattern.props.some((p) => p.kind === 'ring') ? 0.18 : 0.08;
+    const largest = pattern.props.some((p) => p.kind === 'club') ? 0.2 : pattern.props.some((p) => p.kind === 'ring') ? 0.16 : 0.08;
     bounds.expandByScalar(largest);
 
     const center = bounds.getCenter(new Vector3());
