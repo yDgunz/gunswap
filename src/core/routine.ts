@@ -113,6 +113,8 @@ class Composer {
   private readonly setting: PatternSpec;
   private readonly start: number;
   private readonly bounceChance: number;
+  /** Tricks that have had their turn. */
+  private readonly done = new Set<string>();
   private landings: Landings[] = [];
   private beat = 0;
 
@@ -171,15 +173,17 @@ class Composer {
   private trick(count: number, mustBounce: boolean): boolean {
     const bounce = this.bounceChance > 0 && (mustBounce || this.random() < this.bounceChance);
     let chosen: { siteswap: string; paths: readonly Path[] } | undefined;
-    for (let i = 0; i < 4 && !chosen; i++) {
+    for (let i = 0; i < 8 && !chosen; i++) {
       const plain = this.pick(TRICKS[count]);
       // Lower throws come back up too soon to go by way of the floor.
       const siteswap = bounce ? plain.replace(/(?<!\{)[5-9a-f]/g, '$&B') : plain;
-      if (bounce && siteswap === plain) continue;
+      if ((bounce && siteswap === plain) || this.done.has(siteswap)) continue;
       const clean = rehearse(siteswap, this.setting);
       if (clean.length) chosen = { siteswap, paths: shuffled(clean, this.random).slice(0, 2) };
     }
     chosen ??= { siteswap: TRICKS[count][0], paths: [PLAIN] };
+
+    this.done.add(chosen.siteswap);
 
     const part = [beatsOf(chosen.siteswap), REST];
     if (!this.join(landingsOf(part))) return false;
