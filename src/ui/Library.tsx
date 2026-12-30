@@ -9,6 +9,7 @@ interface Props {
   random: RandomOptions;
   onLoad: (spec: PatternSpec) => void;
   onRandom: () => void;
+  onRoutine: () => void;
   onRandomOptions: (options: RandomOptions) => void;
 }
 
@@ -17,7 +18,7 @@ const STYLES = [[ANY, 'Any'], ['ball', 'Balls'], ['bounce', 'Bounces'], ['club',
 const MODES = [[ANY, 'Any'], ['async', 'Alternating'], ['sync', 'Both hands'], ['passing', 'Passing']] as const;
 const COUNTS = [ANY, '3', '4', '5', '6', '7', '8'].map((n) => [n, n === ANY ? 'Any' : n] as const);
 
-export function Library({ spec, random, onLoad, onRandom, onRandomOptions }: Props) {
+export function Library({ spec, random, onLoad, onRandom, onRoutine, onRandomOptions }: Props) {
   const current = toQuery(spec);
   const [filter, setFilter] = useState('');
   const groups = matching(filter);
@@ -43,6 +44,19 @@ export function Library({ spec, random, onLoad, onRandom, onRandomOptions }: Pro
           options={COUNTS}
           onChange={(props) => onRandomOptions({ ...random, props: props === ANY ? undefined : Number(props) })}
         />
+        <button
+          type="button"
+          className="wide"
+          disabled={random.mode === 'sync' || random.mode === 'passing'}
+          onClick={onRoutine}
+        >
+          Endless routine
+        </button>
+        <p className="note">
+          {random.mode === 'sync' || random.mode === 'passing'
+            ? 'Routines need Any or Alternating.'
+            : 'Several tricks run together, without ever stopping.'}
+        </p>
       </div>
       <input
         type="text"

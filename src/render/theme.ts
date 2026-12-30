@@ -6,7 +6,7 @@ export interface SceneTheme {
   handle: string;
 }
 
-export const SCENE_THEMES: Record<'light' | 'dark', SceneTheme> = {
+export const SCENE_THEMES: Record<'light' | 'dark' | 'glow', SceneTheme> = {
   light: {
     background: '#f3f4f6',
     figure: '#c9cfda',
@@ -20,6 +20,13 @@ export const SCENE_THEMES: Record<'light' | 'dark', SceneTheme> = {
     surface: '#3a404b',
     line: '#9aa3b2',
     handle: '#e8eaee',
+  },
+  glow: {
+    background: '#050609',
+    figure: '#1c2029',
+    surface: '#12151c',
+    line: '#4a5262',
+    handle: '#3a404c',
   },
 };
 

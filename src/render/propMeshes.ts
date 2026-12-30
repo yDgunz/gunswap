@@ -46,14 +46,15 @@ export class PropMeshes extends Group {
   private readonly placement = new Matrix4();
   private readonly turn = new Quaternion();
 
-  constructor(pattern: Pattern, colorOf: (prop: number, path: number) => string, materials: Materials) {
+  constructor(pattern: Pattern, colorOf: (prop: number, path: number) => string, materials: Materials, lit = false) {
     super();
+    const body = lit ? materials.lamp : materials.prop;
     const kinds = new Set(pattern.props.map((p) => p.kind));
     const meshes = new Map<PropKind, InstancedMesh[]>();
     for (const kind of kinds) {
       const count = pattern.props.filter((p) => p.kind === kind).length;
       const parts = PARTS[kind].map(({ geometry, tinted }) => {
-        const mesh = new InstancedMesh(geometry, tinted ? materials.prop : materials.handle, count);
+        const mesh = new InstancedMesh(geometry, tinted ? body : materials.handle, count);
         mesh.castShadow = true;
         mesh.frustumCulled = false;
         mesh.userData.tinted = tinted;

@@ -6,6 +6,9 @@ A 3D juggling animator for the web, driven by [siteswap](https://en.wikipedia.or
 - Bounce juggling off any arrangement of flat surfaces
 - Hand paths, for Mills Mess, factory, backcrosses and the like
 - Siteswap search, a throw-by-throw builder, and random patterns to order (clubs only, bouncing, passing...)
+- Endless routines, which run tricks together through real transitions
+- A throw diagram: drag one landing onto another and the siteswap rewrites itself
+- Light painting, and sound that plays the siteswap as music
 - Links that hold the whole pattern: `?siteswap=531&beat=0.24&props=club`
 
 ## Development
@@ -28,6 +31,7 @@ set to **GitHub Actions**.
 src/core/     the juggling library: no rendering, no DOM, no dependencies
 src/library/  example patterns, as plain data
 src/render/   three.js scene, driven by a compiled Pattern
+src/audio/    a synthesiser, driven by the same
 src/ui/       React controls
 ```
 
@@ -67,6 +71,13 @@ distinct solutions it reaches (lift, force, hyperlift, hyperforce) and picks the
 `machine.ts` treats siteswaps as walks through a graph of states. Async, sync and passing patterns differ only in
 their lanes (one, one per hand, one per juggler), so search, random patterns, the builder, and the ways in and out
 of excited patterns all share it.
+
+### Editing and routines
+
+`timeline.ts` lists every throw at every moment, which drives the diagram. Swapping two landings is the operation
+siteswaps are named after, and it always leaves a valid pattern with the same number of props.
+`routine.ts` joins tricks by the shortest route between their states. The result is one long, ordinary siteswap, so
+nothing else needs to know that routines exist.
 
 ## Notation
 

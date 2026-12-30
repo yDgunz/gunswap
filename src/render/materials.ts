@@ -8,6 +8,8 @@ import type { SceneTheme } from './theme';
 export class Materials {
   /** White, for each instance to tint. */
   readonly prop = new MeshStandardMaterial({ roughness: 0.42 });
+  /** For props that are lights themselves. */
+  readonly lamp = new MeshBasicMaterial();
   readonly handle = new MeshStandardMaterial({ roughness: 0.5 });
   readonly figure = new MeshStandardMaterial({ roughness: 0.95 });
   readonly trail = new MeshBasicMaterial({
@@ -27,7 +29,7 @@ export class Materials {
   }
 
   dispose(): void {
-    const { prop, handle, figure, trail, path, surface, edge } = this;
-    for (const material of [prop, handle, figure, trail, path, surface, edge]) material.dispose();
+    const { prop, lamp, handle, figure, trail, path, surface, edge } = this;
+    for (const material of [prop, lamp, handle, figure, trail, path, surface, edge]) material.dispose();
   }
 }

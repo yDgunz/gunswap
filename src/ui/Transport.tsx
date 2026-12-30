@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Pattern } from '../core';
 import type { Stage, View } from '../render/stage';
 
@@ -7,6 +7,8 @@ interface Props {
   pattern: Pattern;
   playing: boolean;
   speed: number;
+  /** Takes the place of the siteswap above the scrubber. */
+  diagram?: ReactNode;
   onPlaying: (playing: boolean) => void;
   onSpeed: (speed: number) => void;
 }
@@ -18,7 +20,7 @@ const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2];
  * Playback controls. The scrubber and the highlighted throw follow every frame, so
  * they are updated directly instead of through React.
  */
-export function Transport({ stage, pattern, playing, speed, onPlaying, onSpeed }: Props) {
+export function Transport({ stage, pattern, playing, speed, diagram, onPlaying, onSpeed }: Props) {
   const scrubber = useRef<HTMLInputElement>(null);
   const ticker = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState(stage.currentView);
@@ -31,6 +33,7 @@ export function Transport({ stage, pattern, playing, speed, onPlaying, onSpeed }
     };
   }, [stage]);
 
+  const ticking = !diagram;
   useEffect(() => {
     const throws = [...(ticker.current?.querySelectorAll<HTMLElement>('[data-beats]') ?? [])].map((element) => ({
       element,
@@ -42,22 +45,29 @@ export function Transport({ stage, pattern, playing, speed, onPlaying, onSpeed }
       const beat = pattern.beatAt(time);
       if (beat === lit) return;
       lit = beat;
-      for (const { element, beats } of throws) element.classList.toggle('now', beats.has(beat));
+      let first: HTMLElement | undefined;
+      for (const { element, beats } of throws) {
+        const now = beats.has(beat);
+        element.classList.toggle('now', now);
+        if (now) first ??= element;
+      }
+      // Keep up with patterns that are too long to fit.
+      const strip = ticker.current;
+      if (first && strip && strip.scrollWidth > strip.clientWidth)
+        strip.scrollLeft = first.offsetLeft - strip.offsetLeft - (strip.clientWidth - first.offsetWidth) / 2;
     };
-    follow(stage.currentTime);
-    stage.onFrame = follow;
-    return () => {
-      stage.onFrame = undefined;
-    };
-  }, [stage, pattern]);
+    return stage.follow(follow);
+  }, [stage, pattern, ticking]);
 
   return (
     <div className="transport">
-      <div className="ticker mono" ref={ticker} aria-hidden="true">
-        {pieces(pattern).map(({ text, beats }, i) =>
-          beats.length ? <b key={i} data-beats={beats.join()}>{text}</b> : <span key={i}>{text}</span>,
-        )}
-      </div>
+      {diagram ?? (
+        <div className="ticker mono" ref={ticker} aria-hidden="true">
+          {pieces(pattern).map(({ text, beats }, i) =>
+            beats.length ? <b key={i} data-beats={beats.join()}>{text}</b> : <span key={i}>{text}</span>,
+          )}
+        </div>
+      )}
       <input
         ref={scrubber}
         type="range"

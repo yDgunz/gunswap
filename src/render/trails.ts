@@ -8,8 +8,8 @@ const DURATION = 0.2;
 const WIDTH = 0.028;
 
 /**
- * Tapering ribbons behind every ball, in one draw call. (Clubs and rings turn too much for one to look right.) They are sampled from the
- * pattern's past rather than remembered, so they are right even when paused or scrubbing.
+ * Tapering ribbons behind every ball, in one draw call. (Clubs and rings turn too much for
+ * one to look right.) They are sampled from the pattern's past rather than remembered, so they are right even when paused or scrubbing.
  */
 export class Trails extends Mesh<BufferGeometry, MeshBasicMaterial> {
   private readonly balls: number[];

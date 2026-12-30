@@ -27,6 +27,9 @@ const KEYS: [string, string][] = [
   ['← →', 'Go back or forward one beat.'],
   ['R', 'Random pattern.'],
   ['M', 'Open or close the menu.'],
+  ['D', 'Throw diagram.'],
+  ['L', 'Light painting.'],
+  ['S', 'Sound.'],
   ['F', 'Full screen.'],
 ];
 

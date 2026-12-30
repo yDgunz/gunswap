@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  DEFAULT_SPEC, Pattern, PatternError, randomPattern, SURFACE_PRESETS, type Mode, type PatternSpec, type RandomOptions,
+  DEFAULT_SPEC, Pattern, PatternError, randomPattern, randomRoutine, SURFACE_PRESETS, type Mode, type PatternSpec, type RandomOptions,
 } from '../core';
 import { EXAMPLES } from '../library/examples';
 import { Stage, type Look } from '../render/stage';
 import { Adjust } from './Adjust';
 import { describe } from './describe';
 import { Discover } from './Discover';
+import { Ladder } from './Ladder';
 import { Library } from './Library';
 import { fromQuery, toQuery } from './link';
 import { Transport } from './Transport';
 import { useFullscreen } from './useFullscreen';
 import { useIdle } from './useIdle';
+import { useMusic } from './useMusic';
 import { useShortcuts } from './useShortcuts';
 import { useStored } from './useStored';
 
@@ -21,7 +23,7 @@ const TABS: [Tab, string][] = [['patterns', 'Patterns'], ['adjust', 'Adjust'], [
 const FIRST = EXAMPLES[0].examples[0].spec;
 /** Real juggling is too quick to follow, so start at half speed. */
 const DEFAULT_SPEED = 0.5;
-const DEFAULT_LOOK: Omit<Look, 'theme'> = { palette: 'mixed', figure: true, trails: true, paths: false };
+const DEFAULT_LOOK: Omit<Look, 'theme'> = { palette: 'mixed', figure: true, trails: true, paths: false, glow: false };
 
 type Compiled = { pattern: Pattern } | { error: PatternError };
 
@@ -54,6 +56,8 @@ export function App() {
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useStored('speed', DEFAULT_SPEED);
   const [look, setLook] = useLook();
+  const [diagram, setDiagram] = useState(false);
+  const [sound, setSound] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const compiled = useMemo(() => compile(spec), [spec]);
@@ -89,6 +93,11 @@ export function App() {
   useEffect(() => stage?.setLook(look), [stage, look]);
   useEffect(() => stage?.setPlaying(playing), [stage, playing]);
   useEffect(() => stage?.setSpeed(speed), [stage, speed]);
+  useMusic(sound, stage, pattern, speed, playing);
+  // The controls go dark along with the scene.
+  useEffect(() => {
+    document.documentElement.toggleAttribute('data-glow', look.glow);
+  }, [look.glow]);
 
   useEffect(() => {
     document.title = `${pattern.spec.siteswap} · Gunswap`;
@@ -129,6 +138,14 @@ export function App() {
     adjust(change);
   };
 
+  /** Changes the pattern without a pause, using the first of the siteswaps that works. */
+  const edit = (siteswaps: string[]) => {
+    const next = siteswaps.map((siteswap) => ({ ...spec, siteswap })).find((s) => 'pattern' in compile(s));
+    if (!next) return;
+    remember('pushState', next);
+    setSpec(next);
+  };
+
   const surprise = () => load(randomPattern(random));
 
   const juggle = (siteswap: string, mode: Mode) =>
@@ -145,6 +162,9 @@ export function App() {
     arrowright: () => step(1),
     r: surprise,
     m: () => setMenu(!menu),
+    d: () => setDiagram(!diagram),
+    l: () => setLook({ glow: !look.glow }),
+    s: () => setSound(!sound),
     f: () => fullscreen.available && fullscreen.toggle(),
   });
 
@@ -167,27 +187,31 @@ export function App() {
         <canvas ref={canvas} aria-label={`Animation of ${pattern.spec.siteswap}`} />
         <div className="corner controls">
           <button type="button" onClick={surprise}>Random</button>
+          <IconButton icon="diagram" label="Throw diagram" on={diagram} onClick={() => setDiagram(!diagram)} />
+          <IconButton icon="glow" label="Light painting" on={look.glow} onClick={() => setLook({ glow: !look.glow })} />
+          <IconButton icon="sound" label="Sound" on={sound} onClick={() => setSound(!sound)} />
           {fullscreen.available && (
-            <button
-              type="button"
-              className="icon"
+            <IconButton
+              icon={fullscreen.on ? 'leave' : 'fullscreen'}
+              label={fullscreen.on ? 'Leave full screen' : 'Full screen'}
               onClick={fullscreen.toggle}
-              aria-label={fullscreen.on ? 'Leave full screen' : 'Full screen'}
-              title={fullscreen.on ? 'Leave full screen' : 'Full screen'}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d={fullscreen.on ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'} />
-              </svg>
-            </button>
+            />
           )}
-          <button type="button" aria-expanded={menu} aria-controls="menu" onClick={() => setMenu(!menu)}>
-            {menu ? 'Close menu' : 'Menu'}
+          <button type="button" aria-expanded={menu} aria-controls="menu" aria-label={menu ? 'Close menu' : 'Menu'} onClick={() => setMenu(!menu)}>
+            {menu ? 'Close' : 'Menu'}
           </button>
         </div>
         <div className="clear" ref={clearArea}>
           {failure && <p className="failure">This browser can’t show 3D graphics. Check that WebGL is turned on.</p>}
         </div>
-        {stage && <Transport {...{ stage, pattern, playing, speed }} onPlaying={setPlaying} onSpeed={setSpeed} />}
+        {stage && (
+          <Transport
+            {...{ stage, pattern, playing, speed }}
+            diagram={diagram ? <Ladder {...{ stage, pattern }} palette={look.palette} onEdit={edit} /> : undefined}
+            onPlaying={setPlaying}
+            onSpeed={setSpeed}
+          />
+        )}
       </main>
 
       <aside id="menu" hidden={!menu}>
@@ -226,7 +250,13 @@ export function App() {
         </header>
         {/* Every panel stays mounted, so searches survive a change of tab. */}
         <div className="panel" hidden={tab !== 'patterns'}>
-          <Library {...{ spec, random }} onLoad={load} onRandom={surprise} onRandomOptions={setRandom} />
+          <Library
+            {...{ spec, random }}
+            onLoad={load}
+            onRandom={surprise}
+            onRoutine={() => load(randomRoutine(random))}
+            onRandomOptions={setRandom}
+          />
         </div>
         <div className="panel" hidden={tab !== 'adjust'}>
           <Adjust {...{ spec, pattern, look }} onChange={adjust} onLook={setLook} />
@@ -236,6 +266,22 @@ export function App() {
         </div>
       </aside>
     </div>
+  );
+}
+
+const ICONS = {
+  diagram: 'M3 18c0-9 9-9 9 0M9 18c0-15 12-15 12 0M3 21h18',
+  glow: 'M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M5.6 18.4l2.2-2.2M16.2 7.8l2.2-2.2M12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5',
+  sound: 'M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0M19 16a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0',
+  fullscreen: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  leave: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
+};
+
+function IconButton({ icon, label, on, onClick }: { icon: keyof typeof ICONS; label: string; on?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className="icon" aria-label={label} title={label} aria-pressed={on} onClick={onClick}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[icon]} /></svg>
+    </button>
   );
 }
 

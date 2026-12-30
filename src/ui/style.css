@@ -14,6 +14,9 @@
   font: 15px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
+/* With the lights out, the controls go dark too. */
+:root[data-glow] { color-scheme: dark; --scene: #050609; --panel: #14171d; }
+
 * { box-sizing: border-box; min-width: 0; }
 html, body, #root { height: 100%; margin: 0; }
 body { background: var(--scene); color: var(--ink); -webkit-font-smoothing: antialiased; }
@@ -54,9 +57,10 @@ main > :not(canvas) { position: relative; }
 main .controls { pointer-events: auto; transition: opacity 0.25s; }
 .app[data-idle] main .controls { opacity: 0; }
 .app[data-idle] canvas { cursor: none; }
-.corner { align-self: flex-end; display: flex; gap: 8px; padding: 14px 20px 0; padding-top: max(14px, env(safe-area-inset-top)); }
+.corner { align-self: flex-end; display: flex; gap: 6px; padding: 14px 20px 0; padding-top: max(14px, env(safe-area-inset-top)); }
 .corner button { min-height: 38px; background: var(--panel); }
 .corner .icon { width: 38px; padding: 0; }
+.corner button[aria-pressed='true'] { background: var(--strong); }
 .corner svg { width: 20px; height: 20px; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 2; }
 .clear { flex: 1; min-height: 0; }
 .failure { height: 100%; display: grid; place-content: center; padding: 24px; text-align: center; }
@@ -86,6 +90,20 @@ input[aria-invalid='true'] { border-color: var(--error); }
 .ticker { text-align: center; color: var(--soft); font-size: 17px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
 .ticker b { font-weight: inherit; padding: 1px 2px; border-radius: 4px; }
 .ticker .now { background: var(--strong); color: var(--on-strong); }
+/* The throw diagram */
+.ladder { max-width: 1100px; width: 100%; margin: 0 auto; }
+.ladder p { min-height: 1.5em; text-align: center; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ladder p span { color: var(--soft); font: 13px/1.6 system-ui, sans-serif; }
+.ladder svg { display: block; width: 100%; pointer-events: auto; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.ladder svg[data-dragging] { cursor: grabbing; }
+.arc { fill: none; stroke-width: 2; opacity: 0.35; }
+.arc.live { opacity: 1; stroke-width: 2.5; }
+[data-dragging] .arc { opacity: 0.18; }
+.arc.held, .arc.swapped { opacity: 1 !important; stroke-width: 3.5; }
+.dot { fill: var(--soft); }
+.dot.open { fill: var(--scene); stroke: var(--ink); stroke-width: 2; }
+.playhead { stroke: var(--ink); opacity: 0.25; }
+.ladder text { fill: var(--soft); font: 12px var(--mono); text-anchor: middle; }
 .buttons { display: flex; align-items: center; gap: 12px; }
 .play { width: 44px; height: 44px; padding: 0; flex: none; border-radius: 50%; background: var(--strong); color: var(--on-strong); }
 @media (hover: hover) { button.play:hover { background: var(--strong) !important; opacity: 0.88; } }

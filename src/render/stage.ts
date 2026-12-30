@@ -8,7 +8,8 @@ import { Figure } from './figure';
 import { Materials } from './materials';
 import { PropMeshes } from './propMeshes';
 import { PathLines, SurfaceMeshes } from './scenery';
-import { PALETTES, SCENE_THEMES, type Palette } from './theme';
+import { PALETTES, SCENE_THEMES, type Palette, type SceneTheme } from './theme';
+import { LightTrails } from './lightTrails';
 import { Trails } from './trails';
 
 export interface Look {
@@ -17,6 +18,8 @@ export interface Look {
   figure: boolean;
   trails: boolean;
   paths: boolean;
+  /** Turns the lights out, and the props into lights. */
+  glow: boolean;
 }
 
 export type View = 'front' | 'side' | 'juggler' | 'top';
@@ -67,8 +70,8 @@ const bestView = (pattern: Pattern): View =>
  * has changed: a paused scene costs nothing.
  */
 export class Stage {
-  /** Called on each rendered frame, for controls that follow playback. */
-  onFrame?: (time: number) => void;
+  /** Run on each rendered frame, for whatever follows playback. */
+  private readonly followers = new Set<(time: number) => void>();
 
   /** Called when the camera settles on a view, or leaves it because someone moved it. */
   onView?: (view: View | undefined) => void;
@@ -91,7 +94,7 @@ export class Stage {
   private readonly resizer: ResizeObserver;
 
   private props?: PropMeshes;
-  private trails?: Trails;
+  private trails?: Trails | LightTrails;
   private paths?: PathLines;
   private surfaces?: SurfaceMeshes;
   private figures: Figure[] = [];
@@ -201,6 +204,13 @@ export class Stage {
     this.speed = speed;
   }
 
+  /** Calls back now and on every frame, until the function it returns is called. */
+  follow(follower: (time: number) => void): () => void {
+    this.followers.add(follower);
+    follower(this.time);
+    return () => this.followers.delete(follower);
+  }
+
   seek(time: number): void {
     this.time = time;
     this.invalidate();
@@ -249,7 +259,7 @@ export class Stage {
     this.advanceGlide(now);
     this.controls.update();
     this.draw();
-    this.onFrame?.(this.time);
+    for (const follower of this.followers) follower(this.time);
   };
 
   private shot(): Shot {
@@ -285,15 +295,19 @@ export class Stage {
         this.props.setPose(i, pose);
       }
       for (const figure of this.figures) figure.update(time);
-      this.trails?.update(time, this.camera.position);
+      this.trails?.update(time, this.camera.position, this.canvas.height);
     }
     this.fill.position.copy(this.camera.position);
     this.fill.target.position.copy(this.controls.target);
     this.renderer.render(this.scene, this.camera);
   }
 
+  private get theme(): SceneTheme {
+    return SCENE_THEMES[this.look.glow ? 'glow' : this.look.theme];
+  }
+
   private applyTheme(): void {
-    const theme = SCENE_THEMES[this.look.theme];
+    const { theme } = this;
     this.scene.background = new Color(theme.background);
     this.materials.setTheme(theme);
   }
@@ -312,13 +326,14 @@ export class Stage {
     const { pattern, look, materials } = this;
     this.clear();
     if (!pattern) return;
-    const theme = SCENE_THEMES[look.theme];
+    const { theme } = this;
     const colorOf = PALETTES[look.palette];
-    this.props = new PropMeshes(pattern, colorOf, materials);
+    this.props = new PropMeshes(pattern, colorOf, materials, look.glow);
     this.surfaces = new SurfaceMeshes(pattern.surfaces, materials);
     // Shadows are for judging where props meet a surface, so there are none without one.
     this.sun.castShadow = pattern.surfaces.length > 0;
-    if (look.trails) this.trails = new Trails(pattern, colorOf, materials.trail);
+    if (look.glow) this.trails = new LightTrails(pattern, colorOf);
+    else if (look.trails) this.trails = new Trails(pattern, colorOf, materials.trail);
     if (look.paths) {
       // A path shared by props of several colours is drawn in a neutral one.
       const shared = look.palette === 'mixed' && pattern.paths.length < pattern.props.length;
