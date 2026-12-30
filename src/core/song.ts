@@ -3,7 +3,7 @@ import { solveLinear, styleOf } from './bounce';
 import { PatternError } from './errors';
 import { Flight } from './flight';
 import type { BounceStyle } from './notation';
-import { DEFAULT_SPEC, MULTIPLEX_GAP, type PatternSpec } from './pattern';
+import { DEFAULT_SPEC, type PatternSpec } from './pattern';
 import { PROP_SHAPES } from './props';
 import { toSurface, type SurfaceSpec } from './surface';
 import { add, addScaled, clamp, dot, length, mod, normalize, sub, vec, type Vec3 } from './vec3';
@@ -11,56 +11,68 @@ import { add, addScaled, clamp, dot, length, mod, normalize, sub, vec, type Vec3
 /**
  * Turns a tune into a pattern that plays it.
  *
- * Whoever has the tune throws the same siteswap number on every beat, off the panel for its note, or up
- * through the air for a rest. Some notes are passes: they bounce off a panel between the jugglers, and
- * the other one catches them and throws a ball back.
+ * Every juggler keeps a cascade going, throwing the same siteswap number on every beat. A throw bounces
+ * off the panel for its note, or goes up through the air when there is none to play. How long a ball takes
+ * to reach its panel depends on the panel and the hand, so each is held for a little more or less time to
+ * have it land right on the beat.
  *
- * That other juggler uses one hand for passing, and one for chords: a handful of balls thrown together,
- * that hit a panel each at the same moment.
+ * Chords are a matter of timing too. Their notes are thrown one after another, the slowest first, so that
+ * they all land together.
+ *
+ * In a pass, a note of the tune bounces across to the other juggler, off a panel in between. A ball comes
+ * back through the air to take its place.
  */
 export interface Song {
-  /** One entry for each beat: a note such as `C4` or `F#4`, or `-` for none. `C4>` is a pass. Bar lines are ignored. */
+  /** One entry for each beat: a note such as `C4` or `F#4`, or `-` for none. `C4>` is a pass, and so is `->`. Bar lines are ignored. */
   notes: string;
-  /** What a second juggler plays along with it: chords such as `C3+E3+G3`, on even beats, counting from 0. */
+  /** What a second juggler plays along with it: chords such as `C3+E3+G3`. */
   chords?: string;
-  /** How many balls the tune is played with, not counting those for the chords. */
+  /** How many balls the tune is played with. */
   balls: 3 | 5 | 7;
   /** Seconds between beats. */
   beat?: number;
 }
 
-/** Where a juggler's hands throw and catch, in metres out from the middle. */
-interface Reach {
+/** How a juggler plays their part. */
+interface Manner {
+  /** How many balls they have, which is also what they throw. An odd number, for a cascade. */
+  balls: number;
+  /** Where their hands throw and catch, in metres out from the middle. */
   throwAt: number;
   catchAt: number;
+  /** How high up their panels are, in metres. Balls hit high ones more softly. */
+  height: number;
+  /**
+   * Beats from when a ball is due in the hand until it hits its panel, for each note of a chord from the lowest up.
+   * They differ by whole beats, so that the notes land together. None is whole, or notes would fall right where the loop joins.
+   */
+  strikes: number[];
 }
 
 interface Arrangement {
   beat: number;
-  /** Beats from when a ball is due in the hand until it hits a panel. Not a whole number, or notes would fall right where the loop joins. */
-  strike: number;
-  tune: Reach;
   /** How far in front of the hands the panels are, in metres. */
   depth: number;
-  /** The siteswap number of a chord, and how many beats it is held for first. */
-  chord: Reach & { value: number; dwell: number };
-  /** What the other juggler throws back for a pass, and how many beats after it. */
-  reply: { value: number; after: number };
+  tune: Manner;
+  chords: Manner;
 }
 
-/** Found by trying thousands of them, for ones where nothing touches and chords land within a millisecond or so. */
+/** Found by trying thousands of them, for ones where nothing touches. */
 const ARRANGEMENTS: Record<Song['balls'], Arrangement> = {
   3: {
-    beat: 0.36, strike: 1.6, tune: { throwAt: 0.05, catchAt: 0.3 }, depth: 0.4,
-    chord: { value: 4, dwell: 1, throwAt: 0.15, catchAt: 0.2 }, reply: { value: 4, after: -1 },
+    beat: 0.32, depth: 0.6,
+    tune: { balls: 3, throwAt: 0.15, catchAt: 0.45, height: 0, strikes: [1.5] },
+    chords: { balls: 5, throwAt: 0.15, catchAt: 0.45, height: 0.1, strikes: [1.5, 3.5, 2.5] },
   },
   5: {
-    beat: 0.24, strike: 2.2, tune: { throwAt: 0.15, catchAt: 0.3 }, depth: 0.4,
-    chord: { value: 4, dwell: 1, throwAt: 0.15, catchAt: 0.3 }, reply: { value: 4, after: 1 },
+    beat: 0.26, depth: 0.4,
+    tune: { balls: 5, throwAt: 0.1, catchAt: 0.3, height: 0, strikes: [2.1] },
+    chords: { balls: 5, throwAt: 0.1, catchAt: 0.3, height: 0.1, strikes: [3.1, 2.1, 1.1] },
   },
   7: {
-    beat: 0.17, strike: 3.1, tune: { throwAt: 0.05, catchAt: 0.45 }, depth: 0.6,
-    chord: { value: 6, dwell: 1.3, throwAt: 0.2, catchAt: 0.4 }, reply: { value: 4, after: 3 },
+    beat: 0.19, depth: 0.5,
+    tune: { balls: 7, throwAt: 0.05, catchAt: 0.35, height: 0, strikes: [2.6] },
+    chords: { balls: 7, throwAt: 0.05, catchAt: 0.4, height: 0.3, strikes: [2.6, 5.6, 4.6] },
   },
 };
 const BOUNCINESS = 0.9;
@@ -70,6 +82,8 @@ const SPACING = 0.24;
 const MIN_WIDTH = 1;
 /** Between one juggler's panels and those for passing, in metres. */
 const GAP = 0.15;
+/** Beats that a low pass is held for. */
+const LOW_PASS = 1.4;
 /** Surfaces are named by a single digit or letter. */
 const MAX_PANELS = 36;
 
@@ -104,147 +118,121 @@ export const readPart = (text: string): SongBeat[] =>
   });
 
 export function composeSong(song: Song): PatternSpec {
-  const { balls } = song;
-  const arrangement = { ...ARRANGEMENTS[balls], ...(song.beat && { beat: song.beat }) };
-  const { beat, strike, tune: hands, chord, depth } = arrangement;
-  const tune = readPart(song.notes);
-  const chords = song.chords === undefined ? undefined : readPart(song.chords);
-  check(tune, chords);
+  const arrangement = { ...ARRANGEMENTS[song.balls], ...(song.beat && { beat: song.beat }) };
+  const { beat } = arrangement;
+  const parts = [readPart(song.notes), ...(song.chords === undefined ? [] : [readPart(song.chords)])];
+  const manners = [arrangement.tune, arrangement.chords].slice(0, parts.length);
+  const length = parts[0].length;
+  if (parts.some((part) => part.length !== length))
+    throw new PatternError(`The chords have ${parts[1].length} beats, but the tune has ${length}`);
 
-  // A ball is thrown a beat or two before it is heard. Begin with the end of the loop, so that the tune starts at the start.
-  const lead = Math.ceil(strike) - 1;
-  const thrown = (part: SongBeat[]) => part.map((_, i) => part[(i + lead) % part.length]);
-  const melody = thrown(tune);
-  const harmony = chords && thrown(chords);
+  const plans = parts.map((part, j) => schedule(part, manners[j]));
+  /** What each throw has after its number. */
+  const written = plans.map((plan) => plan.map(() => ''));
+  if (parts.length === 1 && plans[0].some((t) => t.pass)) throw new PatternError('Passing needs a second juggler, with chords to play');
+  // Whatever leaves one juggler has to be made up for by the other, in time for when it would have been back.
+  if (parts.length > 1)
+    plans[0].forEach(({ pass, note }, t) => {
+      if (!pass) return;
+      const back = mod(t + manners[0].balls - manners[1].balls, length);
+      const reply = plans[1][back];
+      if (reply.note !== undefined)
+        throw new PatternError(`Beat ${mod(t + Math.floor(manners[0].strikes[0]), length) + 1} can’t be a pass, as the other juggler is throwing a chord`);
+      reply.pass = true;
+      // Two balls going over would meet in the middle, so hold on to this one, for it to fly lower.
+      if (note === undefined) written[1][back] = `D{${LOW_PASS}}`;
+    });
 
   // Whoever has the tune is on the left for whoever is watching, which is the juggler's right. So are the low notes.
-  const own = scaleOf(melody.filter((b) => !b.pass));
-  const shared = scaleOf(melody.filter((b) => b.pass));
-  const low = scaleOf(harmony ?? []);
-  if (own.length + shared.length + low.length > MAX_PANELS)
-    throw new PatternError(`A song can have up to ${MAX_PANELS} panels`);
-  const width = (scale: number[]) => Math.max(MIN_WIDTH, scale.length * SPACING);
+  const scale = (plan: Toss[], pass: boolean) =>
+    [...new Set(plan.filter((t) => t.pass === pass).flatMap((t) => t.note ?? []))].sort((a, b) => a - b);
+  const width = (plan: Toss[]) => Math.max(MIN_WIDTH, scale(plan, false).length * SPACING);
+  const shared = scale(plans[0], true);
   const between = shared.length * SPACING + 2 * GAP;
-  const middle = harmony ? { tune: (width(own) + between) / 2, chords: -(width(low) + between) / 2 } : { tune: 0, chords: 0 };
-  const row = (scale: number[], center: number) =>
-    new Map(scale.map((note, i) => [note, center + ((scale.length - 1) / 2 - i) * SPACING]));
+  const stands = parts.length > 1 ? [(width(plans[0]) + between) / 2, -(width(plans[1]) + between) / 2] : [0];
 
-  const height = BODY.handHeight + PROP_SHAPES.ball.grip;
   const surfaces: SurfaceSpec[] = [];
-  const addPanel = (surface: SurfaceSpec) => (surfaces.push(surface) - 1).toString(36);
-
-  // The tune. Every throw crosses, and is held for as long as it takes to have it land on the beat.
-  const play = (scale: number[], pass: boolean) => {
-    const panels = new Map<number, { name: string; strikes: Map<Side, Strike> }>();
-    for (const [note, x] of row(scale, pass ? 0 : middle.tune)) {
-      const sides = SIDES.filter((side) => melody.some((b, i) => b.pass === pass && b.notes[0] === note && sideOf(i) === side));
-      const routes = sides.map((side) => ({
-        from: vec(middle.tune + side * hands.throwAt, height, 0),
-        to: vec(pass ? middle.chords - side * chord.catchAt : middle.tune - side * hands.catchAt, height, 0),
-      }));
-      const { surface, strikes } = tunePanel(note, vec(x, 0, -depth), routes, balls, arrangement);
-      panels.set(note, { name: addPanel(surface), strikes: new Map(sides.map((side, i) => [side, strikes[i]])) });
-    }
-    return panels;
-  };
-  const panels = { own: play(own, false), shared: play(shared, true) };
-  const tuneThrows = melody.map(({ notes: [note], pass }, i) => {
-    const to = pass ? 'P' : '';
-    if (note === undefined) return `${balls}${to}`;
-    const { name, strikes } = (pass ? panels.shared : panels.own).get(note)!;
-    const { style, dwell } = strikes.get(sideOf(i))!;
-    return `${balls}${to}B{${LETTERS[style]}1${name}}D{${dwell}}`;
-  });
-
-  const cm = (metres: number) => Math.round(metres * 100);
-  const path = ({ throwAt, catchAt }: Reach) => `(${cm(catchAt)})(${cm(throwAt)})`;
-  const spec = { ...DEFAULT_SPEC, beat, startingSide: 'right' as const, bounciness: BOUNCINESS, surfaces };
-  if (!harmony) return { ...spec, siteswap: tuneThrows.join(''), path: path(hands) };
-
-  // The chords. They all come from one hand and go back to it, held for just as long, so each panel has its own height instead.
-  const side = sideOf(lead);
-  const names = new Map<number, string>();
-  for (const [note, x] of row(low, middle.chords)) {
-    const slots = harmony.filter((b) => b.notes.includes(note)).map((b) => slotOf(b.notes, note));
-    const shift = (slots.reduce((sum, s) => sum + s, 0) / slots.length) * PROP_SHAPES.ball.radius * MULTIPLEX_GAP;
-    const route = {
-      from: vec(middle.chords + side * chord.throwAt + shift, height, 0),
-      to: vec(middle.chords + side * chord.catchAt + shift, height, 0),
-    };
-    names.set(note, addPanel(raisePanel(note, vec(x, 0, -depth), route, arrangement)));
-  }
-  const chordThrows = accompany(melody, harmony, arrangement, balls, (note) => names.get(note)!);
-  return {
-    ...spec,
-    siteswap: `<${tuneThrows.join('')}|${chordThrows}>`,
-    path: `${path(hands)}|${path(chord)}`,
-    jugglers: [middle.tune, middle.chords].map((x) => ({ x: round(x, 3), z: 0, facing: 0 })),
-  };
-}
-
-function check(tune: SongBeat[], chords?: SongBeat[]): void {
-  if (tune.some((b) => b.notes.length > 1)) throw new PatternError('The tune can only have one note at a time');
-  const passes = tune.some((b) => b.pass);
-  if (!chords) {
-    if (passes) throw new PatternError('Passing needs a second juggler, with chords to play');
-    return;
-  }
-  if (chords.length !== tune.length)
-    throw new PatternError(`The chords have ${chords.length} beats, but the tune has ${tune.length}`);
-  // Alternate beats belong to alternate hands, and one hand is for passing.
-  if (tune.length % 2) throw new PatternError('A song with chords needs an even number of beats');
-  if (chords.some((b, i) => i % 2 && b.notes.length)) throw new PatternError('Chords have to be on even beats');
-  if (tune.some((b, i) => i % 2 && b.pass)) throw new PatternError('Passes have to be on even beats');
-}
-
-const scaleOf = (part: SongBeat[]): number[] => [...new Set(part.flatMap((b) => b.notes))].sort((a, b) => a - b);
-
-/** Where a note's ball is in the hand, in places from the middle. The low notes are on the right, like their panels. */
-const slotOf = (notes: number[], note: number): number => (notes.length - 1) / 2 - notes.indexOf(note);
-
-/** 1 for the right hand and -1 for the left. The right hand starts. */
-type Side = 1 | -1;
-const SIDES: Side[] = [1, -1];
-const sideOf = (beat: number): Side => (beat % 2 === 0 ? 1 : -1);
-
-/** Writes out what the second juggler throws: chords with one hand, and answers to passes with the other. */
-function accompany(melody: SongBeat[], harmony: SongBeat[], { chord, reply }: Arrangement, balls: number, nameOf: (note: number) => string): string {
-  const count = melody.length;
-  const hands = melody.map((): string[] => []);
-  /** Balls arrive, and wait their turn to be thrown. Each is due at the first of `needs` that nobody before it has taken. */
-  const wait = (arrivals: number[], needs: number[], toss: number) => {
-    if (!needs.length) return;
-    const need = (i: number) => needs[mod(i, needs.length)] + Math.floor(i / needs.length) * count;
-    // As few balls as there can be, without any being needed before it gets there.
-    let ahead = -needs.length;
-    while (arrivals.some((at, i) => need(i + ahead) < at)) ahead++;
-    arrivals.forEach((at, i) => {
-      for (let t = at; t < need(i + ahead); ) {
-        const value = need(i + ahead) - t >= toss ? toss : 2;
-        hands[mod(t, count)].push(`${value}`);
-        t += value;
+  const height = BODY.handHeight + PROP_SHAPES.ball.grip;
+  /** Puts up a row of panels, and works out how to play them. */
+  const play = (j: number, notes: number[], center: number, pass: boolean) => {
+    const { balls, throwAt } = manners[j];
+    const target = pass ? 1 - j : j;
+    notes.forEach((note, i) => {
+      // The same hand with the same timing always throws the same way.
+      const routes = new Map<string, Route>();
+      const keyOf = (t: number) => `${sideOf(t)} ${plans[j][t].strike}`;
+      const tosses = plans[j].flatMap((toss, t) => (toss.note === note && toss.pass === pass ? [t] : []));
+      for (const t of tosses)
+        routes.set(keyOf(t), {
+          from: vec(stands[j] + sideOf(t) * throwAt, height, 0),
+          to: vec(stands[target] - sideOf(t) * manners[target].catchAt, height, 0),
+          fall: plans[j][t].strike,
+          rise: balls - plans[j][t].strike,
+        });
+      const place = vec(center + ((notes.length - 1) / 2 - i) * SPACING, manners[j].height, -arrangement.depth);
+      const { surface, strikes } = tunePanel(note, place, [...routes.values()], beat);
+      if (surfaces.push(surface) > MAX_PANELS) throw new PatternError(`A song can have up to ${MAX_PANELS} panels`);
+      const name = (surfaces.length - 1).toString(36);
+      const keys = [...routes.keys()];
+      for (const t of tosses) {
+        const { style, dwell } = strikes[keys.indexOf(keyOf(t))];
+        written[j][t] = `B{${LETTERS[style]}1${name}}D{${dwell}}`;
       }
     });
   };
+  plans.forEach((plan, j) => play(j, scale(plan, false), stands[j], false));
+  play(0, shared, 0, true);
 
-  const strums = harmony.flatMap(({ notes }, t) => notes.map((note) => ({ t, note })));
-  // From high to low, which is from left to right in the hand.
-  for (const { t, note } of [...strums].reverse()) hands[t].push(`${chord.value}B{1${nameOf(note)}}D{${chord.dwell}}`);
-  wait(strums.map(({ t }) => t + chord.value), strums.map(({ t }) => t), Infinity);
-
-  const passes = melody.flatMap((b, t) => (b.pass ? [t] : []));
-  const replies = passes.map((t) => t + reply.after);
-  for (const t of replies) hands[mod(t, count)].push(`${reply.value}P`);
-  wait(passes.map((t) => t + balls), replies, reply.value);
-
-  return hands.map((hand) => (hand.length > 1 ? `[${hand.join('')}]` : (hand[0] ?? '0'))).join('');
+  const lines = plans.map((plan, j) => plan.map(({ pass }, t) => `${manners[j].balls}${pass ? 'P' : ''}${written[j][t]}`).join(''));
+  const cm = (metres: number) => Math.round(metres * 100);
+  return {
+    ...DEFAULT_SPEC,
+    siteswap: lines.length > 1 ? `<${lines.join('|')}>` : lines[0],
+    beat,
+    path: manners.map(({ throwAt, catchAt }) => `(${cm(catchAt)})(${cm(throwAt)})`).join('|'),
+    startingSide: 'right',
+    bounciness: BOUNCINESS,
+    jugglers: lines.length > 1 ? stands.map((x) => ({ x: round(x, 3), z: 0, facing: 0 })) : [],
+    surfaces,
+  };
 }
+
+/** What a juggler throws on a beat. */
+interface Toss {
+  note?: number;
+  /** Beats from when the ball is due in the hand until the note sounds. */
+  strike: number;
+  pass: boolean;
+}
+
+/** Works out when to throw each note for it to be heard on time. The loop begins with throws for the first notes already on their way. */
+function schedule(part: SongBeat[], { strikes }: Manner): Toss[] {
+  const plan = part.map((): Toss => ({ strike: strikes[0], pass: false }));
+  part.forEach(({ notes, pass }, heard) => {
+    if (notes.length > strikes.length)
+      throw new PatternError(strikes.length === 1 ? 'The tune can only have one note at a time' : `A chord can have up to ${strikes.length} notes`);
+    notes.forEach((note, voice) => {
+      const toss = plan[mod(heard - Math.floor(strikes[voice]), part.length)];
+      if (toss.note !== undefined) throw new PatternError(`The chord on beat ${heard + 1} is too soon after another`);
+      Object.assign(toss, { note, strike: strikes[voice] });
+    });
+    if (pass) plan[mod(heard - Math.floor(strikes[0]), part.length)].pass = true;
+  });
+  return plan;
+}
+
+/** 1 for the right hand and -1 for the left. The right hand starts. */
+const sideOf = (beat: number): 1 | -1 => (beat % 2 === 0 ? 1 : -1);
 
 const LETTERS: Record<BounceStyle, string> = { lift: 'L', hyperlift: 'HL', force: 'F', hyperforce: 'HF' };
 
+/** A way for a ball to go, by way of a panel. */
 interface Route {
   from: Vec3;
   to: Vec3;
+  /** Beats from when it is due in the hand until the bounce, and from there until it is due to be thrown again. */
+  fall: number;
+  rise: number;
 }
 
 interface Strike {
@@ -254,9 +242,9 @@ interface Strike {
 }
 
 /** The two halves of a throw that hits a point on the beat, and the change of velocity there. */
-function throwVia(point: Vec3, { from, to }: Route, value: number, dwell: number, { beat, strike }: Arrangement) {
-  const down = Flight.direct(from, point, (strike - dwell) * beat);
-  const up = Flight.direct(point, to, (value - strike) * beat);
+function throwVia(point: Vec3, { from, to, fall, rise }: Route, dwell: number, beat: number) {
+  const down = Flight.direct(from, point, (fall - dwell) * beat);
+  const up = Flight.direct(point, to, rise * beat);
   const turn = sub(up.tossVelocity, down.catchVelocity);
   /** How much faster it would have to leave a panel that faces this way than it really does. */
   const excess = (normal: Vec3) => dot(up.tossVelocity, normal) + BOUNCINESS * dot(down.catchVelocity, normal);
@@ -265,33 +253,30 @@ function throwVia(point: Vec3, { from, to }: Route, value: number, dwell: number
 
 const { radius } = PROP_SHAPES.ball;
 
-function surfaceAt(note: number, { x, y, z }: Vec3, normal: Vec3): SurfaceSpec {
-  return {
-    x: round(x, 3),
-    y: round(y, 3),
-    z: round(z, 3),
-    tilt: round(Math.acos(clamp(normal.y, -1, 1)) / RADIANS, 1),
-    heading: round(Math.atan2(normal.x, normal.z) / RADIANS, 1),
-    size: round(SPACING * 0.46, 3),
-    note,
-  };
-}
-
 /** Points a panel so that it works for several routes, and finds how to throw each of them. */
-function tunePanel(note: number, place: Vec3, routes: Route[], value: number, arrangement: Arrangement): { surface: SurfaceSpec; strikes: Strike[] } {
+function tunePanel(note: number, place: Vec3, routes: Route[], beat: number): { surface: SurfaceSpec; strikes: Strike[] } {
   // A bounce pushes a ball straight away from the panel, so that is how it would have to face for each route. Go in between.
   const middle = add(place, vec(0, radius, 0));
   const facing = routes.map((route) => {
     let best = { miss: Infinity, dwell: 0, normal: vec() };
-    for (let dwell = MIN_DWELL; dwell < Math.min(MAX_DWELL, arrangement.strike - 0.2); dwell += 0.01) {
-      const { turn, excess } = throwVia(middle, route, value, dwell, arrangement);
+    for (let dwell = MIN_DWELL; dwell < Math.min(MAX_DWELL, route.fall - 0.2); dwell += 0.01) {
+      const { turn, excess } = throwVia(middle, route, dwell, beat);
       const normal = normalize(turn);
       const miss = Math.abs(excess(normal));
       if (miss < best.miss) best = { miss, dwell, normal };
     }
     return best;
   });
-  const surface = surfaceAt(note, place, normalize(facing.map((f) => f.normal).reduce(add)));
+  const normal = normalize(facing.map((f) => f.normal).reduce(add));
+  const surface: SurfaceSpec = {
+    x: round(place.x, 3),
+    y: round(place.y, 3),
+    z: round(place.z, 3),
+    tilt: round(Math.acos(clamp(normal.y, -1, 1)) / RADIANS, 1),
+    heading: round(Math.atan2(normal.x, normal.z) / RADIANS, 1),
+    size: round(SPACING * 0.46, 3),
+    note,
+  };
 
   // Now that it is fixed, find where each route really hits it and how long to hold the ball, by Newton's method.
   const plane = toSurface(surface);
@@ -299,7 +284,7 @@ function tunePanel(note: number, place: Vec3, routes: Route[], value: number, ar
     let guess = vec(0, 0, facing[i].dwell);
     const at = (g: Vec3) => {
       const point = addScaled(addScaled(addScaled(plane.center, plane.normal, radius), plane.right, g.x), plane.up, g.y);
-      return throwVia(point, route, value, g.z, arrangement);
+      return throwVia(point, route, g.z, beat);
     };
     const miss = (g: Vec3) => {
       const { turn, excess } = at(g);
@@ -324,33 +309,12 @@ function tunePanel(note: number, place: Vec3, routes: Route[], value: number, ar
   return { surface, strikes };
 }
 
-/** Finds the height at which a panel is hit on the beat by a ball that has been held for a given time. */
-function raisePanel(note: number, place: Vec3, route: Route, arrangement: Arrangement): SurfaceSpec {
-  const { value, dwell } = arrangement.chord;
-  const at = (y: number) => {
-    const { turn, excess } = throwVia(add(place, vec(0, y + radius, 0)), route, value, dwell, arrangement);
-    const normal = normalize(turn);
-    return { normal, excess: excess(normal) };
-  };
-  let [low, high] = [0, MAX_HEIGHT];
-  const sign = Math.sign(at(low).excess);
-  if (sign === Math.sign(at(high).excess)) throw unplayable(note);
-  for (let i = 0; i < 40; i++) {
-    const y = (low + high) / 2;
-    if (Math.sign(at(y).excess) === sign) low = y;
-    else high = y;
-  }
-  return surfaceAt(note, add(place, vec(0, low, 0)), at(low).normal);
-}
-
 const unplayable = (note: number) => new PatternError(`There is no way to play ${noteName(note)} at this speed`);
 
-const round = (value: number, places: number): number => Number(value.toFixed(places));
+const round = (value: number, places: number): number => Number(value.toFixed(places)) + 0; // Adding 0 turns -0 into 0.
 
 const RADIANS = Math.PI / 180;
 const STEP = 1e-6;
 /** Beats that a ball can reasonably be held for. */
 const MIN_DWELL = 0.3;
 const MAX_DWELL = 1.7;
-/** Any higher, and panels would be in the way of the hands. In metres. */
-const MAX_HEIGHT = 0.75;

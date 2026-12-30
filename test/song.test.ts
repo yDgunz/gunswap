@@ -43,14 +43,12 @@ describe('songs', () => {
     expect(clashes).toEqual([]);
   });
 
-  it('swap a ball for a ball in every pass, and throw chords from one hand', () => {
+  it('swap a ball for a ball in every pass, and time single throws to land as chords', () => {
     for (const { spec } of SONG_EXAMPLES) {
       const { visits } = new Pattern(spec).schedule;
       const passes = [0, 1].map((j) => visits.filter((v) => v.juggler === j).flatMap((v) => v.tosses.filter((t) => t.spec.pass !== undefined)));
       expect(passes[0].length).toBe(passes[1].length);
-      const strums = visits.filter((v) => v.juggler === 1 && v.tosses.some((t) => t.spec.bounce));
-      expect(new Set(strums.map((v) => v.side)).size).toBe(1);
-      for (const v of strums) expect(v.tosses.filter((t) => t.spec.bounce)).toHaveLength(3);
+      for (const v of visits) expect(v.tosses.length).toBeLessThan(2);
     }
   });
 
@@ -63,8 +61,8 @@ describe('songs', () => {
   it.each([
     ['X4 is not a note', { notes: 'C4 X4' }],
     ['The chords have 1 beats', { notes: 'C4 D4', chords: 'C4' }],
-    ['Chords have to be on even beats', { notes: 'C4 D4', chords: '- C3+E3' }],
-    ['Passes have to be on even beats', { notes: 'C4 D4>', chords: 'C3+E3 -' }],
+    ['The chord on beat 2 is too soon after another', { notes: 'C4 D4 E4 F4', chords: 'C3+E3+G3 C3+E3+G3 - -' }],
+    ['can have up to 3 notes', { notes: 'C4 D4 E4 F4', chords: 'C3+E3+G3+B3 - - -' }],
     ['Passing needs a second juggler', { notes: 'C4> D4' }],
     ['no way to play', { notes: 'C4 D4', beat: 3 }],
   ])('says so when a song can’t be played: %s', (message, song) => {
