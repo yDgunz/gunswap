@@ -5,7 +5,7 @@ import SearchWorker from './search.worker?worker&inline';
 
 export interface SearchState {
   results: SearchResult[];
-  status: 'idle' | 'searching' | 'complete' | 'partial';
+  status: 'idle' | 'searching' | 'complete' | 'partial' | 'failed';
 }
 
 const IDLE: SearchState = { results: [], status: 'idle' };
@@ -33,6 +33,9 @@ export function useSearch() {
         status: data.done ? (data.done.complete ? 'complete' : 'partial') : 'searching',
       }));
       if (data.done) current.terminate();
+    };
+    current.onerror = () => {
+      if (worker.current === current) setState((s) => ({ ...s, status: 'failed' }));
     };
     current.postMessage(options);
   }, []);

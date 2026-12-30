@@ -109,6 +109,7 @@ const beats = (n: number) => `${n} beat${n === 1 ? '' : 's'}`;
 
 function summary(status: string, count: number): string {
   if (status === 'searching') return `Searching… ${count} so far`;
+  if (status === 'failed') return 'The search couldn’t run in this browser.';
   if (count === 0) return 'Nothing matches. Try a higher throw or a longer pattern.';
   const found = `${count} pattern${count === 1 ? '' : 's'}`;
   return status === 'partial' ? `First ${found}. Narrow the search to see others.` : found;
