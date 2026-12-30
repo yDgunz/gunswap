@@ -1,7 +1,7 @@
 import { PatternError } from './errors';
 import { BODY } from './body';
 import { solveBounce } from './bounce';
-import { Flight, GRAVITY } from './flight';
+import { fall, Flight, GRAVITY } from './flight';
 import { parseHandPaths } from './handPath';
 import { HandTrack, type Carry, type HandPose } from './handTrack';
 import { parseSiteswap, type Notation, type Side } from './notation';
@@ -11,7 +11,7 @@ import {
 import { buildSchedule, lcm, type Schedule, type Toss, type Visit } from './schedule';
 import { arrange, Frame, type Stance } from './stance';
 import { toSurface, type Surface, type SurfaceSpec } from './surface';
-import { add, addScaled, clamp, mod, normalize, scale, setInto, smoothstep, vec, type Vec3 } from './vec3';
+import { add, addScaled, clamp, dot, mod, normalize, scale, setInto, smoothstep, vec, type Vec3 } from './vec3';
 
 /** Everything that defines a pattern. Plain data, so it can be stored, shared and compared. */
 export interface PatternSpec {
@@ -65,7 +65,7 @@ export const createHandPose = (): HandPose => ({
 const MIN_FLIGHT = 0.3;
 const MIN_EMPTY = 0.25;
 /** Gap between props thrown together, as a multiple of their radius. */
-const MULTIPLEX_GAP = 2.1;
+const MULTIPLEX_GAP = 2.4;
 
 /** How far above the hands props go when they leave, and come from when they enter, in metres. */
 const SKY = 2.7;
@@ -85,6 +85,19 @@ interface Orbit {
   start: number;
   duration: number;
   segments: Segment[];
+  bounces: Omit<Bounce, 'prop'>[];
+}
+
+/** A prop hitting a surface. */
+export interface Bounce {
+  /** In seconds. */
+  time: number;
+  prop: number;
+  /** Which surface, by its place in the pattern's list. */
+  surface: number;
+  position: Vec3;
+  /** How fast it goes into the surface, in metres per second. */
+  speed: number;
 }
 
 /**
@@ -108,9 +121,9 @@ export class Pattern {
   /** Which orbit each prop follows, and how many seconds ahead of its start it is. */
   private readonly tracks: { orbit: Orbit; lead: number }[] = [];
   private readonly hands: Record<Side, HandTrack>[];
-  /** When each juggler is away, and when nothing is bouncing. In seconds. */
+  /** When each juggler is away, and when anything is on its way to or from a bounce. In seconds. */
   private readonly absences: Span[][];
-  private readonly bounces: Span[];
+  private readonly bounceSpans: Span[];
 
   constructor(readonly spec: PatternSpec) {
     validate(spec);
@@ -154,7 +167,7 @@ export class Pattern {
             })
             .filter((gap) => gap.end - gap.start > LONG_ABSENCE);
     });
-    this.bounces = schedule.visits.flatMap((v) =>
+    this.bounceSpans = schedule.visits.flatMap((v) =>
       v.tosses
         .filter((t) => t.spec.bounce)
         .map((t) => ({ start: v.beat * beat, end: (v.beat + t.beats) * beat })),
@@ -189,7 +202,7 @@ export class Pattern {
   bouncing(time: number): number {
     if (!this.isRoutine) return 1;
     let level = 0;
-    for (const { start, end } of this.bounces) {
+    for (const { start, end } of this.bounceSpans) {
       const into = mod(time - start, this.period);
       const after = into - (end - start);
       if (after <= 0) return 1;
@@ -205,6 +218,22 @@ export class Pattern {
 
   sampleHand(out: HandPose, juggler: number, side: Side, time: number): void {
     this.hands[juggler][side].sampleInto(out, time);
+  }
+
+  get hasBounces(): boolean {
+    return this.bounceSpans.length > 0;
+  }
+
+  /** Every bounce from one time up to another. */
+  bouncesBetween(from: number, to: number): Bounce[] {
+    return this.tracks.flatMap(({ orbit, lead }, prop) =>
+      orbit.bounces.flatMap((bounce) => {
+        const times: Bounce[] = [];
+        for (let time = from + mod(bounce.time - lead - from, orbit.duration); time < to; time += orbit.duration)
+          times.push({ ...bounce, time, prop });
+        return times;
+      }),
+    );
   }
 
   /** Each distinct path that props follow, and how long one trip round it takes. */
@@ -401,6 +430,7 @@ class Compiler {
     const { beat } = this.spec;
     const { tosses } = this.schedule.orbits[index];
     const segments: Segment[] = [];
+    const bounces: Orbit['bounces'] = [];
     const start = tosses[0].from.beat;
     let at = start;
     for (const toss of tosses) {
@@ -412,10 +442,16 @@ class Compiler {
         const leg = this.legs.get(toss)!;
         if (leg.back) segments.push(...awaySegments(leg, leg.back, released * beat, caught * beat));
         else segments.push(flightSegment(leg, released * beat));
+        spec.bounce?.surfaces.forEach((surface, i) => {
+          const [before, after] = [leg.flight.arcs[i], leg.flight.arcs[i + 1]];
+          const incoming = fall(before.velocity, after.start - before.start);
+          const speed = Math.abs(dot(incoming, this.surfaces[surface].normal));
+          bounces.push({ time: released * beat + after.start, surface, position: after.position, speed });
+        });
       }
       at = caught;
     }
-    return { start: start * beat, duration: (at - start) * beat, segments };
+    return { start: start * beat, duration: (at - start) * beat, segments, bounces };
   }
 
   /** A prop in the hand: it goes where the hand goes, while rolling from its catch to its throw angle. */

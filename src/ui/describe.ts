@@ -1,15 +1,18 @@
 import { Machine, stateOf, type Pattern } from '../core';
+import { times } from './Touching';
 
 const MAX_DEPTH = 12;
 
 /** A line about the pattern: its props, its length, and how to get into it from the base pattern. */
-export function describe(pattern: Pattern): string {
+export function describe(pattern: Pattern, collisions: number): string {
   const { notation, schedule, props, jugglerCount } = pattern;
   const facts = [
     `${props.length} prop${props.length === 1 ? '' : 's'}`,
     ...(jugglerCount > 1 ? [`${jugglerCount} jugglers`] : []),
     `${notation.length} beat${notation.length === 1 ? '' : 's'}`,
   ];
+
+  facts.push(collisions ? `props touch ${times(collisions)}` : 'no collisions');
 
   const highest = Math.max(...schedule.visits.flatMap((v) => v.tosses.map((t) => t.spec.value)));
   const depth = Math.max(highest, props.length + 1);

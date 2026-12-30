@@ -1,4 +1,4 @@
-import { countCollisions } from './collide';
+import { hasCollisions } from './collide';
 import { PatternError } from './errors';
 import type { Mode } from './machine';
 import { parseSiteswap } from './notation';
@@ -30,27 +30,24 @@ const PATHS = [
 /** Bounces need the hands apart, to keep what goes down away from what comes up. */
 const BOUNCE_PATHS = ['(30)(25)', '(30)(10)', '(28)(22)', '(10)(30)'];
 
-const ATTEMPTS = 60;
+/** Most are lucky within a few. Eight balls off the floor can take a hundred or so. */
+const ATTEMPTS = 3000;
 
 type Pick = <T>(items: readonly T[]) => T;
 
-/** A random pattern that is safe to show: valid, varied, and with as few collisions as it can find. */
+/** A random pattern that is safe to show: valid, varied, and without any collisions. */
 export function randomPattern(options: RandomOptions = {}, random: () => number = Math.random): PatternSpec {
   const pick: Pick = (items) => items[Math.floor(random() * items.length)];
-  let best: PatternSpec | undefined;
-  let fewest = Infinity;
-  for (let i = 0; i < ATTEMPTS && fewest > 0; i++) {
+  for (let i = 0; i < ATTEMPTS; i++) {
     const spec = propose(options, pick, random);
     if (!spec) continue;
     try {
-      const collisions = countCollisions(new Pattern(spec));
-      if (collisions < fewest) [best, fewest] = [spec, collisions];
+      if (!hasCollisions(new Pattern(spec))) return spec;
     } catch (error) {
       if (!(error instanceof PatternError)) throw error;
     }
   }
-  if (!best) throw new PatternError('Nothing fits those choices.');
-  return best;
+  throw new PatternError('Nothing fits those choices.');
 }
 
 function propose(options: RandomOptions, pick: Pick, random: () => number): PatternSpec | undefined {

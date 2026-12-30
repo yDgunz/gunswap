@@ -8,7 +8,7 @@ A 3D juggling animator for the web, driven by [siteswap](https://en.wikipedia.or
 - Siteswap search, a throw-by-throw builder, and random patterns to order (clubs only, bouncing, passing...)
 - Endless routines, where tricks run together, balls take to the floor, and props and a partner come and go
 - A throw diagram: drag one landing onto another and the siteswap rewrites itself
-- Light painting, and sound that plays the siteswap as music
+- Light painting, and sound: every bounce is a note, and every ball has its own
 - Links that hold the whole pattern: `?siteswap=531&beat=0.24&props=club`
 
 ## Development
@@ -65,6 +65,13 @@ on the beat. The first version of Gunswap did this by evolving throws with a gen
 idea of searching over the throw velocity, but traces each path exactly by solving for when a parabola meets a
 plane, and refines it with Newton's method. It starts from throws aimed all over the first surface, collects the
 distinct solutions it reaches (lift, force, hyperlift, hyperforce) and picks the gentlest that fits.
+
+### Collisions
+
+`collide.ts` finds when props touch, by their real shapes: clubs are tapered rods, and rings are flat and hollow, so
+they can pass close side by side. It looks between frames as well as at them, so fast props can't slip through each
+other. Random patterns are thrown away if anything touches. Routines are too long for that, so each trick is tried out as
+it is added, and if anything touches it is entered another way, done with other hand paths, or swapped for another.
 
 ### Searching
 

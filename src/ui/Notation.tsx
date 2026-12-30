@@ -33,7 +33,7 @@ const KEYS: [string, string][] = [
   ['M', 'Open or close the menu.'],
   ['D', 'Throw diagram.'],
   ['L', 'Light painting.'],
-  ['S', 'Sound.'],
+  ['S', 'Sound of bounces.'],
   ['F', 'Full screen.'],
 ];
 

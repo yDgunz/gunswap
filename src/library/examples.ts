@@ -41,7 +41,7 @@ export const EXAMPLES: ExampleGroup[] = [
     name: 'Tricks',
     examples: [
       example('Factory', '(2,4)(2,4x)(2x,4)', {
-        path: '(20).(20).(30,40).(0).(-20,40).(30)(0)', beat: 0.24, dwell: 1.2,
+        path: '(20).(20).(30,40).(0).(-24,40).(30)(0)', beat: 0.24, dwell: 1.2,
       }),
       example('Yo-yo', '(4,2)', { path: '(20).(0,60,-8).(0).(0,25,-8)', beat: 0.24, dwell: 1.1 }),
       example('Columns', '(4,4)(4,0)', { path: '(20).(20).(0)' }),
@@ -57,10 +57,10 @@ export const EXAMPLES: ExampleGroup[] = [
       example('Sync fountain', '(4,4)', { path: '(32)(18)' }),
       example('Wimpy', '(4x,4x)', { path: '(28,0,5)(12,0,-5).(28,0,-5)(12,0,5)' }),
       example('Four ball tower', '7531', { beat: 0.23, path: '(28)(10)' }),
-      example('Gattoplex', '[54]24', { path: '(30)(12)' }),
+      example('Gattoplex', '[54]24', { path: '(32)(10)' }),
       example('Five ball cascade', '5', { beat: 0.24 }),
-      example('Martin', '[62]25', { path: '(30)(12)' }),
-      example('Five ball splits', '[54][22]2', { path: '(30)(12)' }),
+      example('Martin', '[62]25', { path: '(30)(16)', dwell: 0.7 }),
+      example('Five ball splits', '[54][22]2', { path: '(30)(10)' }),
       example('Six ring fountain', '6', { props: ['ring'], beat: 0.23, path: '(34)(18)' }),
       example('Seven ring cascade', '7', { props: ['ring'], beat: 0.22, path: '(34)(10)' }),
       example('Nine ball cascade', '9', { beat: 0.2, path: '(34)(8)' }),
@@ -71,7 +71,7 @@ export const EXAMPLES: ExampleGroup[] = [
     examples: [
       example('Three club cascade', '3', clubs),
       example('Flats and doubles', '3S{0}3S{2}', { ...clubs, beat: 0.3 }),
-      example('Four club fountain', '4', { ...clubs, path: '(34)(20)' }),
+      example('Four club fountain', '4', { ...clubs, path: '(34)(18)' }),
       example('Five club cascade', '5', { ...clubs, beat: 0.26, path: '(34)(10)' }),
       example('One of each', '441', { props: ['ball', 'club', 'ring'], beat: 0.28 }),
     ],
@@ -85,7 +85,7 @@ export const EXAMPLES: ExampleGroup[] = [
       example('Hyperforce', '5B{HF}', { ...force, beat: 0.17, path: '(22)(24,-5)' }),
       example('Seven ball lift', '7B{L}', { ...lift, beat: 0.24, path: '(30)(10)' }),
       example('Shower off the floor', '7B{L}1', { ...lift, beat: 0.22, path: '(28)(22)' }),
-      example('Double bounce', '5B{L2}', { ...lift, beat: 0.5, bounciness: 0.95 }),
+      example('Double bounce', '5B{L2}', { ...lift, beat: 0.5, bounciness: 0.95, path: '(30)(25)' }),
       example('Against the wall', '5B', {
         surfaces: SURFACE_PRESETS.wall, beat: 0.24, bounciness: 0.85, path: '(30)(14)',
       }),
