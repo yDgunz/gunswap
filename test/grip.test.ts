@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { createHandPose, DEFAULT_SPEC, Pattern } from '../src/core';
+import { createHandPose, createPropPose, DEFAULT_SPEC, Pattern, type PropKind } from '../src/core';
 import { bend } from '../src/render/grip';
 import { DIGITS } from '../src/render/sculpt';
 
@@ -32,20 +32,40 @@ describe('grip', () => {
   });
 
   it('bends every finger further the more it closes', () => {
-    const angle = (digit: number, grip: number, handle: number) => {
-      const joints: [Quaternion, Quaternion] = [new Quaternion(), new Quaternion()];
-      bend(joints, digit, 1, grip, handle);
-// How far the tip has turned from pointing ahead towards pointing back over the palm.
-      const tip = new Vector3(0, 0, -1).applyQuaternion(joints[1]).applyQuaternion(joints[0]);
-      return Math.atan2(tip.y, -tip.z);
+    /** How far the tip has turned from pointing ahead towards pointing back over the palm. */
+    const angle = (digit: number, grip: number, kind: PropKind) => {
+      const joints = [0, 1, 2].map(() => ({ quaternion: new Quaternion() }));
+      bend(joints, digit, 1, { ...createHandPose(), grip, kind, nextKind: kind });
+      const tip = new Vector3(0, 0, -1);
+      for (const { quaternion } of joints.reverse()) tip.applyQuaternion(quaternion);
+      const turned = Math.atan2(tip.y, -tip.z);
+      // Past straight back is further, not less.
+      return turned < -1 ? turned + 2 * Math.PI : turned;
     };
     DIGITS.slice(0, 4).forEach((_, digit) => {
-      for (const handle of [0, 1]) {
-        const closed = angle(digit, 1, handle);
-        // Past straight back is further, not less.
-        expect(closed < -1 ? closed + 2 * Math.PI : closed).toBeGreaterThan(angle(digit, 0, handle));
-        expect(angle(digit, 0, handle)).toBeGreaterThan(angle(digit, -1, handle));
+      for (const kind of ['ball', 'club'] as const) {
+        expect(angle(digit, 1, kind)).toBeGreaterThan(angle(digit, 0, kind));
+        expect(angle(digit, 0, kind)).toBeGreaterThan(angle(digit, -1, kind));
       }
     });
+  });
+
+  it('leans with a club from catch to throw, and is ready for the next', () => {
+    const clubs = new Pattern({ ...DEFAULT_SPEC, siteswap: '3', props: ['club'] });
+    const hand = createHandPose();
+    const before = createHandPose();
+    const prop = createPropPose();
+    for (let i = 0; i <= 600; i++) {
+      const time = (clubs.period * i) / 600;
+      clubs.sampleHand(hand, 0, 'right', time);
+      if (i > 0) expect(Math.hypot(hand.lean.x - before.lean.x, hand.lean.y - before.lean.y, hand.lean.z - before.lean.z)).toBeLessThan(0.1);
+      Object.assign(before.lean, hand.lean);
+      if (hand.grip < 1) continue;
+      const apart = clubs.props.map((_, n) => {
+        clubs.sampleProp(prop, n, time);
+        return Math.hypot(prop.axis.x - hand.lean.x, prop.axis.y - hand.lean.y, prop.axis.z - hand.lean.z);
+      });
+      expect(Math.min(...apart)).toBeLessThan(1e-6);
+    }
   });
 });

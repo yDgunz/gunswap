@@ -11,7 +11,7 @@ import { HIGHEST_FLOOR, type Framing } from './framing';
 import { Materials } from './materials';
 import { PropMeshes } from './propMeshes';
 import { PathLines, SurfaceMeshes } from './scenery';
-import { sculptureOf } from './sculpt';
+import { sculptAhead } from './sculptures';
 import { spaceOf } from './space';
 import { colorsOf, pathColor, SCENE_THEMES, type Palette, type SceneTheme } from './theme';
 import { LightTrails } from './lightTrails';
@@ -132,7 +132,6 @@ export class Stage {
   /** Just after drawing less finely, how long frames took before that. It is 0 once there is no more to gain. */
   private pace = Infinity;
   private readonly resizer: ResizeObserver;
-  private readonly idle: number;
   private isWarm = false;
 
   private props?: PropMeshes;
@@ -191,8 +190,8 @@ export class Stage {
     this.resizer.observe(canvas);
     this.resizer.observe(clearArea);
     this.applyTheme();
-    // The juggler's own view needs this. Get it ready while nothing else is going on.
-    this.idle = window.setTimeout(() => sculptureOf('arms'), 1500);
+    // For the juggler's own view.
+    sculptAhead('arms');
   }
 
   show(pattern: Pattern, cue: Cue): void {
@@ -289,7 +288,6 @@ export class Stage {
 
   dispose(): void {
     cancelAnimationFrame(this.request);
-    clearTimeout(this.idle);
     this.resizer.disconnect();
     this.controls.dispose();
     this.clear();

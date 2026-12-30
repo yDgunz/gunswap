@@ -5,9 +5,9 @@ import {
 import { createPropPose, type Pattern } from '../core';
 import { EXPOSE, LAMP_OF } from './lamps';
 
-const SAMPLES = 140;
+const SAMPLES = 36;
 /** How long the light lingers, in seconds of juggling. */
-const DURATION = 1.5;
+const DURATION = 0.26;
 /** Half the width of the ribbon, most of which is glow. */
 const WIDTH = 0.06;
 /** How wide the glow around a light is, in metres. */

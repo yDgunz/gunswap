@@ -1,9 +1,9 @@
-import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import { solveArm, type Vec3 } from '../core';
 import { vec } from '../core/vec3';
 
-/** How finely the body is modelled, in metres. */
-const CELL = 0.0075;
+/** How finely the body is modelled, and the hands, which have gaps between their fingers. In metres. */
+const CELL = 0.0105;
+const FINE = 0.0038;
 /** Space is searched for the surface in blocks this many cells wide. */
 const BLOCK = 5;
 
@@ -18,11 +18,11 @@ export const REST = { shoulder: SHOULDER, elbow: ELBOW, wrist: WRIST };
 
 /**
  * What moves the body: the torso, then for each arm its upper half, two halves of the forearm that share its twist, and the hand,
- * and then two for each finger and thumb.
+ * and then three for each finger and thumb.
  */
-export const BONES = 29;
+export const BONES = 39;
 export const boneOf = (side: 1 | -1, part: 0 | 1 | 2 | 3): number => (side > 0 ? 1 : 5) + part;
-export const fingerBoneOf = (side: 1 | -1, digit: number, joint: 0 | 1): number => (side > 0 ? 9 : 19) + digit * 2 + joint;
+export const fingerBoneOf = (side: 1 | -1, digit: number, joint: number): number => (side > 0 ? 9 : 24) + digit * 3 + joint;
 
 const { sqrt, min, max, abs, hypot } = Math;
 const unit = (v: number) => min(1, max(0, v));
@@ -97,7 +97,7 @@ function trunk(x: number, y: number, z: number): number {
     egg(x, y - 1.648, z - SPINE + 0.004, 0.078, 0.098, 0.09), egg(x, y - 1.588, z - SPINE + 0.024, 0.052, 0.055, 0.058), 0.05,
   );
   const hips = egg(x, y - TORSO[0][0], z - SPINE, TORSO[0][1], 0.095, TORSO[0][2]);
-  return blend(min(torso(x, y, z - SPINE), hips), head, 0.03);
+  return blend(blend(torso(x, y, z - SPINE), hips, 0.008), head, 0.03);
 }
 
 /** Distance to a limb whose thickness changes along it. */
@@ -117,38 +117,57 @@ const arm = (x: number, y: number, z: number) =>
   blend(limb(x, y, z, SHOULDER, ELBOW, UPPER), limb(x, y, z, ELBOW, WRIST, LOWER), 0.025);
 
 type Rod = [Vec3, Vec3, number, number];
-/** Two rods, end to end. */
-type Digit = [Rod, Rod];
-const digit = (knuckle: Vec3, middle: Vec3, tip: Vec3, sizes: [number, number, number]): Digit => [
-  [knuckle, middle, sizes[0], sizes[1]], [middle, tip, sizes[1], sizes[2]],
-];
-/** Modelled fanned out and nearly flat, which keeps them apart. `Grip` brings them together. */
-const finger = (x: number, reach: number, r: number): Digit => {
-  const out = (along: number) => x * (0.95 + along * 0.62);
-  return digit(
-    vec(out(0), -0.003, -0.024), vec(out(0.52), 0, -0.024 - reach * 0.52), vec(out(1), 0.006, -0.024 - reach * 0.97),
-    [r * 1.08, r, r * 0.84],
-  );
+/** Three rods, end to end. */
+export type Digit = Rod[];
+const digit = (points: Vec3[], sizes: number[]): Digit =>
+  points.slice(1).map((point, i) => [points[i], point, sizes[i], sizes[i + 1]]);
+/** Modelled fanned out and nearly flat, which keeps them apart. `bend` brings them together. */
+const finger = (x: number, front: number, length: number, r: number): Digit => {
+  const point = (along: number, y: number) => vec(x * (1 + 0.8 * along), y, front - length * along);
+  return digit([point(0, -0.003), point(0.46, -0.0015), point(0.76, 0.001), point(1, 0.004)], [r * 1.08, r, r * 0.95, r * 0.85]);
 };
 /**
  * The index to the little finger, then the thumb. Relative to the middle of the hand: +x is the thumb's side
  * of a right hand, +y is out of the palm, and −z is where fingers point.
  */
 export const DIGITS: Digit[] = [
-  finger(0.0275, 0.066, 0.0088), finger(0.0093, 0.073, 0.0091), finger(-0.0093, 0.069, 0.0088), finger(-0.027, 0.056, 0.0079),
-  digit(vec(0.02, -0.003, 0.022), vec(0.046, 0.004, -0.003), vec(0.059, 0.013, -0.029), [0.0135, 0.0105, 0.0085]),
+  finger(0.0285, -0.034, 0.07, 0.0083), finger(0.0095, -0.037, 0.077, 0.0085),
+  finger(-0.0095, -0.034, 0.072, 0.0082), finger(-0.0275, -0.027, 0.057, 0.0075),
+  digit(
+    [vec(0.016, -0.004, 0.03), vec(0.04, 0.002, 0.007), vec(0.056, 0.007, -0.016), vec(0.065, 0.011, -0.037)],
+    [0.0138, 0.0112, 0.0098, 0.008],
+  ),
 ];
 const THUMB = 4;
-const HEEL = vec(0, -0.003, 0.012);
+const FINGERS = DIGITS.slice(0, THUMB);
+const alongDigit = (x: number, y: number, z: number, rods: Digit): number => {
+  let d = Infinity;
+  for (const [from, to, start, end] of rods) d = min(d, rod(x, y, z, from, to, start, end));
+  return d;
+};
 
 function hand(x: number, y: number, z: number): number {
-  let d = egg(x, y + 0.004, z + 0.002, 0.039, 0.0145, 0.04);
-  d = blend(d, rod(x, y, z, HEEL, vec(0, 0, WRIST_BACK), 0.02, 0.0185), 0.03);
+  // From far away, all that matters is that it is.
+  const away = hypot(x - 0.01, y, z + 0.03) - 0.1;
+  if (away > 0.05) return away;
+  let d = rod(x, y, z, vec(0, -0.002, 0.012), vec(0, 0, WRIST_BACK), 0.019, 0.0185);
+  // The palm is what lies between the wrist and each knuckle.
+  for (const [[knuckle]] of FINGERS)
+    d = blend(d, rod(x, y, z, vec(knuckle.x * 0.62, -0.002, 0.022), knuckle, 0.0125, 0.0092), 0.016);
   let fingers = Infinity;
-  for (const [near, far] of DIGITS.slice(0, THUMB)) fingers = min(fingers, blend(rod(x, y, z, ...near), rod(x, y, z, ...far), 0.006));
-  d = blend(d, fingers, 0.014);
-  const [near, far] = DIGITS[THUMB];
-  return blend(d, blend(rod(x, y, z, ...near), rod(x, y, z, ...far), 0.01), 0.016);
+  for (const f of FINGERS) fingers = min(fingers, alongDigit(x, y, z, f));
+  d = blend(d, fingers, 0.004);
+  return blend(d, alongDigit(x, y, z, DIGITS[THUMB]), 0.014);
+}
+
+/** A surface, as plain numbers, so that a worker can make one and hand it over. */
+export interface Sculpture {
+  position: Float32Array;
+  normal: Float32Array;
+  /** The four bones that move each point, and how much each of them does. */
+  bones: Uint8Array;
+  weights: Float32Array;
+  index: Uint16Array;
 }
 
 /** The whole juggler, or only what they see of themselves. */
@@ -166,19 +185,22 @@ function distance(part: Part, x: number, y: number, z: number): number {
 
 /** How much each finger bone moves a point near the hand, as a share of all that moves it. */
 function weighDigits(x: number, y: number, z: number): number[] {
-  const apart = DIGITS.map(([near, far]) => min(rod(x, y, z, ...near), rod(x, y, z, ...far)));
+  const apart = DIGITS.map((rods) => alongDigit(x, y, z, rods));
   const nearest = min(...apart);
-  // Skin between two fingers goes with both.
-  const claims = apart.map((d) => max(0, 1 - (d - nearest) / 0.005));
+  // The little skin there is between two fingers goes with both, and there is more of it by the thumb.
+  const byThumb = nearest === apart[THUMB];
+  const claims = apart.map((d, n) => max(0, 1 - (d - nearest) / (byThumb || n === THUMB ? 0.014 : 0.002)));
   const total = claims.reduce((sum, c) => sum + c, 0);
-  return DIGITS.flatMap(([[knuckle, middle], [, tip]], n) => {
-    const beyond = (from: Vec3, to: Vec3, at: Vec3, soft: number) => {
+  return DIGITS.flatMap((rods, n) => {
+    /** How far past the start of a part of the finger the point is, from 0 to 1. */
+    const past = ([from, to]: Rod, soft: number) => {
       const [dx, dy, dz] = [to.x - from.x, to.y - from.y, to.z - from.z];
-      return smooth(-soft, soft, ((x - at.x) * dx + (y - at.y) * dy + (z - at.z) * dz) / hypot(dx, dy, dz));
+      return smooth(-soft, soft, ((x - from.x) * dx + (y - from.y) * dy + (z - from.z) * dz) / hypot(dx, dy, dz));
     };
-    const share = (claims[n] / total) * beyond(knuckle, middle, knuckle, n === THUMB ? 0.014 : 0.009);
-    const end = share * beyond(knuckle, tip, middle, 0.008);
-    return [share - end, end];
+    const first = (claims[n] / total) * past(rods[0], n === THUMB ? 0.021 : 0.007);
+    const second = first * past(rods[1], 0.006);
+    const third = second * past(rods[2], 0.005);
+    return [first - second, second - third, third];
   });
 }
 
@@ -201,30 +223,51 @@ function weigh(part: Part, x: number, y: number, z: number): number[] {
   return [...others, 1 - digits.reduce((sum, d) => sum + d, 0), ...digits];
 }
 
+/** Places to look for the surface along one direction: close together from `low` to `high`, and further apart elsewhere. */
+function rule(from: number, to: number, low: number, high: number): number[] {
+  const marks = [from];
+  while (marks[marks.length - 1] < to || (marks.length - 1) % BLOCK) {
+    const at = marks[marks.length - 1];
+    marks.push(at + min(CELL, FINE + 0.35 * max(0, low - CELL - at, at - high)));
+  }
+  return marks;
+}
+
+/** Goes through all of the cells in some blocks. */
+function eachCell(blocks: [number, number, number][], visit: (i: number, j: number, k: number) => void): void {
+  for (const [i, j, k] of blocks)
+    for (let c = k; c < k + BLOCK; c++)
+      for (let b = j; b < j + BLOCK; b++) for (let a = i; a < i + BLOCK; a++) visit(a, b, c);
+}
+
 /**
  * Models a body in one piece, by finding the surface of shapes that melt into each other.
  * Every small cell that the surface goes through gets a point, and neighbouring points are joined up.
  */
-export function sculpt(part: Part): BufferGeometry {
+export function sculpt(part: Part): Sculpture {
   const field = (x: number, y: number, z: number) => distance(part, abs(x), y, z);
-  const start = { x: -0.36, y: 0.88, z: -0.14 };
-  const [nx, ny, nz] = [2 * Math.ceil(0.36 / CELL), Math.ceil(0.9 / CELL), Math.ceil(0.56 / CELL)];
-  start.x = (-nx / 2) * CELL;
+  const right = rule(0, 0.36, WRIST.x - 0.06, WRIST.x + 0.08);
+  const xs = [...right.slice(1).reverse().map((x) => -x), ...right];
+  const ys = rule(0.88, 1.78, WRIST.y - 0.025, WRIST.y + 0.03);
+  const zs = rule(-0.17, 0.42, -0.17, WRIST.z - 0.02);
+  const [nx, ny, nz] = [xs.length - 1, ys.length - 1, zs.length - 1];
   const at = (i: number, j: number, k: number) => i + (nx + 1) * (j + (ny + 1) * k);
   const values = new Float32Array((nx + 1) * (ny + 1) * (nz + 1)).fill(1);
-  // Most of space is nowhere near the surface. Work out the right half, and copy it.
-  const half = (BLOCK * CELL) / 2;
-  const near = half * sqrt(3) * 1.5;
-  for (let k = 0; k <= nz; k += BLOCK)
-    for (let j = 0; j <= ny; j += BLOCK)
-      for (let i = nx / 2; i <= nx; i += BLOCK) {
-        const middle = field(start.x + i * CELL + half, start.y + j * CELL + half, start.z + k * CELL + half);
-        const known = abs(middle) > near;
-        for (let c = k; c < min(k + BLOCK, nz + 1); c++)
-          for (let b = j; b < min(j + BLOCK, ny + 1); b++)
-            for (let a = i; a < min(i + BLOCK, nx + 1); a++) {
-              const value = known ? middle : field(start.x + a * CELL, start.y + b * CELL, start.z + c * CELL);
-              values[at(a, b, c)] = values[at(nx - a, b, c)] = value;
+  /** Corners of the blocks on the right half that the surface could go through. Most of space is nowhere near it. */
+  const near: [number, number, number][] = [];
+  for (let k = 0; k < nz; k += BLOCK)
+    for (let j = 0; j < ny; j += BLOCK)
+      for (let i = nx / 2; i < nx; i += BLOCK) {
+        const [x, y, z] = [xs[i] + xs[i + BLOCK], ys[j] + ys[j + BLOCK], zs[k] + zs[k + BLOCK]].map((sum) => sum / 2);
+        const middle = field(x, y, z);
+        const known = abs(middle) > hypot(x - xs[i], y - ys[j], z - zs[k]) * 1.5;
+        if (!known) near.push([i, j, k]);
+        for (let c = k; c <= k + BLOCK; c++)
+          for (let b = j; b <= j + BLOCK; b++)
+            for (let a = i; a <= i + BLOCK; a++) {
+              // Where blocks meet, what has been worked out already is as good or better.
+              if (known && values[at(a, b, c)] !== 1) continue;
+              values[at(a, b, c)] = values[at(nx - a, b, c)] = known ? middle : field(xs[a], ys[b], zs[c]);
             }
       }
 
@@ -232,88 +275,81 @@ export function sculpt(part: Part): BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
   const corners = new Float32Array(8);
-  const slope = new Vector3();
-  const measure = (x: number, y: number, z: number) => {
-    const h = 0.0008;
-    return slope.set(
-      field(x + h, y, z) - field(x - h, y, z), field(x, y + h, z) - field(x, y - h, z), field(x, y, z + h) - field(x, y, z - h),
-    ).divideScalar(2 * h);
+  /** The steepest way out, from four places around a point. */
+  const slopeAt = (x: number, y: number, z: number): [number, number, number] => {
+    const h = 0.0006;
+    const [a, b, c, d] = [field(x + h, y - h, z - h), field(x - h, y - h, z + h), field(x - h, y + h, z - h), field(x + h, y + h, z + h)];
+    return [(a - b - c + d) / (4 * h), (-a - b + c + d) / (4 * h), (-a + b - c + d) / (4 * h)];
   };
-  for (let k = 0; k < nz; k++)
-    for (let j = 0; j < ny; j++)
-      for (let i = 0; i < nx; i++) {
-        let inside = 0;
-        for (let c = 0; c < 8; c++) {
-          corners[c] = values[at(i + (c & 1), j + ((c >> 1) & 1), k + (c >> 2))];
-          if (corners[c] < 0) inside++;
-        }
-        if (inside === 0 || inside === 8) continue;
-        // Start from the average of where the surface crosses the cell's edges.
-        let [x, y, z, n] = [0, 0, 0, 0];
-        for (let c = 0; c < 8; c++)
-          for (const bit of [1, 2, 4]) {
-            if (c & bit || corners[c] < 0 === corners[c | bit] < 0) continue;
-            const t = corners[c] / (corners[c] - corners[c | bit]);
-            x += (c & 1) + (bit === 1 ? t : 0);
-            y += ((c >> 1) & 1) + (bit === 2 ? t : 0);
-            z += (c >> 2) + (bit === 4 ? t : 0);
-            n++;
-          }
-        [x, y, z] = [start.x + (i + x / n) * CELL, start.y + (j + y / n) * CELL, start.z + (k + z / n) * CELL];
-        // Then settle on the surface itself.
-        measure(x, y, z);
-        const push = max(-CELL, min(CELL, field(x, y, z) / max(0.3, slope.lengthSq())));
-        positions.push(x - slope.x * push, y - slope.y * push, z - slope.z * push);
-        slope.normalize();
-        normals.push(slope.x, slope.y, slope.z);
-        vertexOf[at(i, j, k)] = positions.length / 3 - 1;
+  eachCell(near, (i, j, k) => {
+    let inside = 0;
+    for (let c = 0; c < 8; c++) {
+      corners[c] = values[at(i + (c & 1), j + ((c >> 1) & 1), k + (c >> 2))];
+      if (corners[c] < 0) inside++;
+    }
+    if (inside === 0 || inside === 8) return;
+    // Start from the average of where the surface crosses the cell's edges.
+    let [x, y, z, n] = [0, 0, 0, 0];
+    for (let c = 0; c < 8; c++)
+      for (const bit of [1, 2, 4]) {
+        if (c & bit || corners[c] < 0 === corners[c | bit] < 0) continue;
+        const t = corners[c] / (corners[c] - corners[c | bit]);
+        x += (c & 1) + (bit === 1 ? t : 0);
+        y += ((c >> 1) & 1) + (bit === 2 ? t : 0);
+        z += (c >> 2) + (bit === 4 ? t : 0);
+        n++;
       }
+    const [w, h, d] = [xs[i + 1] - xs[i], ys[j + 1] - ys[j], zs[k + 1] - zs[k]];
+    [x, y, z] = [xs[i] + (x / n) * w, ys[j] + (y / n) * h, zs[k] + (z / n) * d];
+    const most = min(w, h, d);
+    // Then settle on the surface itself.
+    const [n1, n2, n3] = slopeAt(x, y, z);
+    const steep = hypot(n1, n2, n3);
+    const push = max(-most, min(most, field(x, y, z) / max(0.3, steep * steep)));
+    [x, y, z] = [x - n1 * push, y - n2 * push, z - n3 * push];
+    // Points on the left come right after the ones that they mirror.
+    vertexOf[at(i, j, k)] = positions.length / 3;
+    vertexOf[at(nx - 1 - i, j, k)] = positions.length / 3 + 1;
+    positions.push(x, y, z, -x, y, z);
+    normals.push(n1 / steep, n2 / steep, n3 / steep, -n1 / steep, n2 / steep, n3 / steep);
+  });
 
   const count = positions.length / 3;
   const bones = new Uint8Array(count * 4);
   const weights = new Float32Array(count * 4);
-  for (let v = 0; v < count; v++) {
-    const x = positions[v * 3];
-    const side = x < 0 ? -1 : 1;
-    const all = weigh(part, abs(x), positions[v * 3 + 1], positions[v * 3 + 2]);
-    const most = all.map((_, b) => b).sort((a, b) => all[b] - all[a]).slice(0, 4);
+  for (let v = 0; v < count; v += 2) {
+    const all = weigh(part, positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]);
+    const most = all.map((_, b) => b).filter((b) => all[b] > 0).sort((a, b) => all[b] - all[a]).slice(0, 4);
     const total = most.reduce((sum, b) => sum + all[b], 0);
     most.forEach((bone, n) => {
-      bones[v * 4 + n] = bone === 0 ? 0 : bone < 5 ? boneOf(side, (bone - 1) as 0 | 1 | 2 | 3) : fingerBoneOf(side, (bone - 5) >> 1, ((bone - 5) & 1) as 0 | 1);
-      weights[v * 4 + n] = all[bone] / total;
+      for (const side of [1, -1] as const) {
+        const at = (side > 0 ? v : v + 1) * 4 + n;
+        weights[at] = all[bone] / total;
+        if (bone >= 5) bones[at] = fingerBoneOf(side, Math.floor((bone - 5) / 3), (bone - 5) % 3);
+        else if (bone > 0) bones[at] = boneOf(side, (bone - 1) as 0 | 1 | 2 | 3);
+      }
     });
   }
 
   // Wherever an edge between cells crosses the surface, join up the points of the four cells around it.
   const index: number[] = [];
   const steps = [at(1, 0, 0), at(0, 1, 0), at(0, 0, 1)];
-  for (let k = 1; k < nz; k++)
-    for (let j = 1; j < ny; j++)
-      for (let i = 1; i < nx; i++) {
-        const here = at(i, j, k);
-        for (let axis = 0; axis < 3; axis++) {
-          const isIn = values[here] < 0;
-          if (isIn === values[here + steps[axis]] < 0) continue;
-          const [u, v] = [steps[(axis + 1) % 3], steps[(axis + 2) % 3]];
-          const [a, b, c, d] = [vertexOf[here - u - v], vertexOf[here - v], vertexOf[here], vertexOf[here - u]];
-          if (isIn) index.push(a, b, c, a, c, d);
-          else index.push(a, c, b, a, d, c);
-        }
-      }
+  const join = (i: number, j: number, k: number) => {
+    const here = at(i, j, k);
+    for (let axis = 0; axis < 3; axis++) {
+      const isIn = values[here] < 0;
+      if (isIn === values[here + steps[axis]] < 0) continue;
+      const [u, v] = [steps[(axis + 1) % 3], steps[(axis + 2) % 3]];
+      const [a, b, c, d] = [vertexOf[here - u - v], vertexOf[here - v], vertexOf[here], vertexOf[here - u]];
+      if (isIn) index.push(a, b, c, a, c, d);
+      else index.push(a, c, b, a, d, c);
+    }
+  };
+  eachCell(near, (i, j, k) => {
+    join(i, j, k);
+    // The left half is its mirror image.
+    join(nx - 1 - i, j, k);
+  });
 
-  return new BufferGeometry()
-    .setAttribute('position', new BufferAttribute(new Float32Array(positions), 3))
-    .setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3))
-    .setAttribute('skinIndex', new BufferAttribute(bones, 4))
-    .setAttribute('skinWeight', new BufferAttribute(weights, 4))
-    .setIndex(index);
-}
-
-const sculptures = new Map<Part, BufferGeometry>();
-
-/** Shared by every juggler, for the life of the page. */
-export function sculptureOf(part: Part): BufferGeometry {
-  const known = sculptures.get(part) ?? sculpt(part);
-  sculptures.set(part, known);
-  return known;
+  return { position: new Float32Array(positions), normal: new Float32Array(normals), bones, weights, index: new Uint16Array(index) };
 }

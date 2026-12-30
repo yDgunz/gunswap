@@ -60,7 +60,10 @@ export const createHandPose = (): HandPose => ({
   palm: vec(0, 1, 0),
   fingers: vec(0, 0, -1),
   grip: 0,
-  handle: 0,
+  kind: 'ball',
+  nextKind: 'ball',
+  change: 0,
+  lean: vec(0, 0, -1),
 });
 
 /** Throws leave at least this much of a beat to fly, and hands this much to reach the next catch. */
@@ -431,6 +434,7 @@ class Compiler {
         catchGrip: caught[0]?.spec.catch ?? 'standard',
         tossGrip: thrown[0]?.spec.toss ?? 'standard',
         kind: this.kindOf.get(visit.tosses[0])!,
+        lean: this.lean(visit.tosses[0], visit.beat * beat, (visit.beat + this.dwells.get(visit)!) * beat),
       };
     });
     return new HandTrack(carries, this.schedule.period * beat, this.frames[juggler], signOf(side));
@@ -464,9 +468,9 @@ class Compiler {
     return { start: start * beat, duration: (at - start) * beat, segments, bounces };
   }
 
-  /** A prop in the hand: it goes where the hand goes, while rolling from its catch to its throw angle. */
-  private carrySegment(toss: Toss, start: number, end: number, hand: HandTrack): Segment {
-    const { spec, from, next } = toss;
+  /** Which way a prop leans while in the hand, as it rolls from its catch to its throw angle. */
+  private lean(toss: Toss, start: number, end: number): (out: Vec3, time: number) => void {
+    const { spec, from } = toss;
     const kind = this.kindOf.get(toss)!;
     const shape = PROP_SHAPES[kind];
     const before = this.previous.get(toss)!;
@@ -483,44 +487,54 @@ class Compiler {
     const { stance } = this.frames[from.juggler];
     const cos = Math.cos((stance.facing * Math.PI) / 180);
     const sin = Math.sin((stance.facing * Math.PI) / 180);
-    const right = this.right(from);
-    const offsetIn = this.inHand(toss, vec());
-    const offsetOut = spec.held ? this.inHand(next, vec()) : offsetIn;
     // An explicit handle direction overrides the usual throw angle, so blend into it.
     const custom = kind === 'club' && !spec.held && spec.spin?.handle ? this.legs.get(toss)!.axis : undefined;
     const release = vec();
     custom?.sampleInto(release, 0);
 
+    return (out, time) => {
+      const u = clamp((time - start) / span, 0, 1);
+      const v = 1 - u;
+      const blend = smoothstep(u);
+      const angle = angleIn * (1 - blend) + angleOut * blend + rollIn * u * v * v - rollOut * u * u * v;
+      gripDirectionInto(out, angle, side);
+      const l = Math.hypot(out.x, out.y, out.z);
+      setInto(out, (out.x * cos - out.z * sin) / l, out.y / l, (out.x * sin + out.z * cos) / l);
+      if (!custom) return;
+      setInto(
+        out,
+        out.x + (release.x - out.x) * blend,
+        out.y + (release.y - out.y) * blend,
+        out.z + (release.z - out.z) * blend,
+      );
+      const m = Math.hypot(out.x, out.y, out.z) || 1;
+      setInto(out, out.x / m, out.y / m, out.z / m);
+    };
+  }
+
+  /** A prop in the hand goes where the hand goes. */
+  private carrySegment(toss: Toss, start: number, end: number, hand: HandTrack): Segment {
+    const { spec, from, next } = toss;
+    const kind = this.kindOf.get(toss)!;
+    const right = this.right(from);
+    const reach = PROP_SHAPES[kind].grip;
+    const offsetIn = this.inHand(toss, vec());
+    const offsetOut = spec.held ? this.inHand(next, vec()) : offsetIn;
+    const lean = this.lean(toss, start, end);
     const grip = vec();
     return {
       start,
       end,
       sampleInto(out, time) {
-        const u = clamp((time - start) / span, 0, 1);
-        const v = 1 - u;
-        const blend = smoothstep(u);
+        const blend = smoothstep(clamp((time - start) / (end - start), 0, 1));
         hand.positionInto(out.position, time);
         out.position.x += offsetIn.x + (offsetOut.x - offsetIn.x) * blend;
         out.position.z += offsetIn.z + (offsetOut.z - offsetIn.z) * blend;
         if (kind === 'ball') return setInto(out.axis, right.x, right.y, right.z);
-
-        const angle = angleIn * (1 - blend) + angleOut * blend + rollIn * u * v * v - rollOut * u * u * v;
-        gripDirectionInto(grip, angle, side);
-        const l = Math.hypot(grip.x, grip.y, grip.z);
-        setInto(grip, (grip.x * cos - grip.z * sin) / l, grip.y / l, (grip.x * sin + grip.z * cos) / l);
-        if (custom) {
-          setInto(
-            grip,
-            grip.x + (release.x - grip.x) * blend,
-            grip.y + (release.y - grip.y) * blend,
-            grip.z + (release.z - grip.z) * blend,
-          );
-          const m = Math.hypot(grip.x, grip.y, grip.z) || 1;
-          setInto(grip, grip.x / m, grip.y / m, grip.z / m);
-        }
-        out.position.x += grip.x * shape.grip;
-        out.position.y += grip.y * shape.grip;
-        out.position.z += grip.z * shape.grip;
+        lean(grip, time);
+        out.position.x += grip.x * reach;
+        out.position.y += grip.y * reach;
+        out.position.z += grip.z * reach;
         if (kind === 'club') setInto(out.axis, grip.x, grip.y, grip.z);
         else setInto(out.axis, right.x, right.y, right.z);
       },

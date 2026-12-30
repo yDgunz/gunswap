@@ -2,7 +2,7 @@ import type { Grip } from './notation';
 import type { PropKind } from './props';
 import type { Frame } from './stance';
 import {
-  add, addScaled, Arc, length, lerp, mod, normalize, scale, smoothstep, sub, vec, type Vec3,
+  add, addScaled, Arc, length, lerp, mod, normalize, scale, setInto, smoothstep, sub, vec, type Vec3,
 } from './vec3';
 
 /** Where a hand is and which way it is turned. Reused between frames, so copy it to keep it. */
@@ -14,8 +14,12 @@ export interface HandPose {
   fingers: Vec3;
   /** How far closed it is: 1 around a prop, 0 at ease, and -1 with its fingers spread, just after a throw. */
   grip: number;
-  /** What it is shaped to hold: 0 for a ball, and 1 for a handle or a rim. In between while changing from one to the other. */
-  handle: number;
+  /** What it is shaped to hold, and what it is changing to be ready for next, from 0 to 1. */
+  kind: PropKind;
+  nextKind: PropKind;
+  change: number;
+  /** Unit vector from the hand to the middle of what it holds, or is about to. */
+  lean: Vec3;
 }
 
 /** A visit as the hand experiences it, in world space and seconds. */
@@ -32,6 +36,8 @@ export interface Carry {
   tossGrip: Grip;
   /** What is held, if anything is. */
   kind?: PropKind;
+  /** Sets the direction from the hand to the middle of it, at a time while it is held. */
+  lean?: (out: Vec3, time: number) => void;
 }
 
 interface Knot {
@@ -64,11 +70,20 @@ interface Hold {
   thrown: boolean;
   /** Whether there is anything to hold at all. */
   full: boolean;
-  handle: number;
-  nextHandle: number;
+  kind: PropKind;
+  nextKind: PropKind;
+  /** Which way what is held leans, at a time while it is. */
+  lean?: (out: Vec3, time: number) => void;
+  /** Which way it leans as it leaves, and as the next thing arrives. */
+  leaving: Vec3;
+  arriving: Vec3;
 }
 
-const handleOf = (kind?: PropKind): number => (kind === undefined || kind === 'ball' ? 0 : 1);
+function leanAt({ lean }: Carry, time: number): Vec3 {
+  const out = vec(0, 0, -1);
+  lean?.(out, time);
+  return out;
+}
 
 /** How long it takes to close on a prop, to let go of it, to spread the fingers after it, and to relax. In seconds, at most. */
 const CLOSE = 0.09;
@@ -103,7 +118,8 @@ export class HandTrack {
       const after = next(i);
       return {
         start: c.start, end: c.end, next: after.start, caught: !!c.catchVelocity, thrown: !!c.tossVelocity, full: !!c.kind,
-        handle: handleOf(c.kind), nextHandle: handleOf(after.kind),
+        kind: c.kind ?? 'ball', nextKind: after.kind ?? 'ball', lean: c.lean,
+        leaving: leanAt(c, c.end), arriving: leanAt(carries[(i + 1) % carries.length], carries[(i + 1) % carries.length].start),
       };
     });
   }
@@ -127,11 +143,15 @@ export class HandTrack {
     const t = holds[0].start + mod(time - holds[0].start, this.period);
     let i = holds.length - 1;
     while (i > 0 && holds[i].start > t) i--;
-    const { start, end, next, caught, thrown, full, handle, nextHandle } = holds[i];
+    const { start, end, next, caught, thrown, full, kind, nextKind, lean, leaving, arriving } = holds[i];
     const move = (from: number, to: number, begin: number, length: number) =>
       from + (to - from) * smoothstep(Math.min(1, Math.max(0, (t - begin) / length)));
-    out.handle = handle;
+    out.kind = kind;
+    out.nextKind = nextKind;
+    out.change = 0;
     if (t < end) {
+      if (lean) lean(out.lean, t);
+      else setInto(out.lean, leaving.x, leaving.y, leaving.z);
       const held = end - start;
       const closing = Math.min(CLOSE, held * 0.4);
       const opening = Math.min(OPEN, held * 0.35);
@@ -141,8 +161,19 @@ export class HandTrack {
       const empty = next - end;
       const spring = Math.min(SPREAD, empty * 0.3);
       out.grip = t < end + spring ? move(RELEASE, -1, end, spring) : move(-1, READY, end + spring, Math.min(RELAX, empty * 0.65));
-      out.handle = move(handle, nextHandle, end, empty);
-    } else out.grip = Number(full);
+      out.change = move(0, 1, end, empty);
+      this.leanInto(out.lean, leaving, arriving, out.change);
+    } else {
+      out.grip = Number(full);
+      this.leanInto(out.lean, leaving, arriving, move(0, 1, end, next - end));
+    }
+  }
+
+  private leanInto(out: Vec3, from: Vec3, to: Vec3, u: number): void {
+    const [x, y, z] = [from.x + (to.x - from.x) * u, from.y + (to.y - from.y) * u, from.z + (to.z - from.z) * u];
+    const l = Math.hypot(x, y, z);
+    // Exactly opposite directions have nothing in between.
+    if (l > 1e-3) setInto(out, x / l, y / l, z / l);
   }
 
   positionInto(out: Vec3, time: number): void {

@@ -3,8 +3,8 @@ import {
 } from 'three';
 import { createPropPose, type Pattern } from '../core';
 
-const SAMPLES = 14;
-const DURATION = 0.2;
+const SAMPLES = 9;
+const DURATION = 0.08;
 const WIDTH = 0.028;
 
 /**
