@@ -139,6 +139,7 @@ function limb(from: number, to: number, length: number): LatheGeometry {
 
 function mesh(geometry: Mesh['geometry'], material: Material): Mesh {
   const result = new Mesh(geometry, material);
+  result.castShadow = true;
   result.frustumCulled = false;
   return result;
 }

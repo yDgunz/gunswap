@@ -2,31 +2,21 @@ import {
   BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, DynamicDrawUsage, Group, MaxEquation, Mesh,
   OneFactor, Points, ShaderMaterial, Vector3,
 } from 'three';
-import { createPropPose, type Pattern, type PropKind, type PropPose } from '../core';
+import { createPropPose, type Pattern } from '../core';
+import { LAMP_OF } from './lamps';
 
-const SAMPLES = 120;
+const SAMPLES = 140;
 /** How long the light lingers, in seconds of juggling. */
-const DURATION = 1.3;
+const DURATION = 1.5;
 /** Half the width of the ribbon, most of which is glow. */
 const WIDTH = 0.06;
-const FLARE = 0.34;
-
-/** Which part of a prop carries the light: the middle of a ball, the end of a club, the top of a ring. */
-const LIGHTS: Record<PropKind, (out: Vector3, pose: PropPose) => void> = {
-  ball: (out, { position }) => void out.copy(position as Vector3),
-  club: (out, { position, axis }) => void out.copy(position as Vector3).addScaledVector(axis as Vector3, 0.2),
-  ring: (out, { position, axis }) => {
-    const across = Math.hypot(axis.x, axis.z) || 1;
-    out.set(-axis.x * axis.y, across * across, -axis.z * axis.y).normalize().multiplyScalar(0.145);
-    out.add(position as Vector3);
-  },
-};
+const FLARE = 0.4;
 
 const ribbonShader = {
   vertexShader: /* glsl */ `
     attribute vec3 tint;
     attribute vec2 place; // across the ribbon from -1 to 1, and age from 0 to 1
-    attribute float presence;
+    attribute float presence; // and how long the light stayed in one place
     varying vec3 vTint;
     varying vec2 vPlace;
     varying float vPresence;
@@ -43,9 +33,11 @@ const ribbonShader = {
     void main() {
       float away = abs(vPlace.x);
       float fade = pow(1.0 - vPlace.y, 1.8) * vPresence;
-      float core = 1.0 - smoothstep(0.05, 0.22, away);
-      float glow = pow(1.0 - away, 3.0) * 0.55;
-      gl_FragColor = vec4((vTint * glow + mix(vTint, vec3(1.0), 0.35 * fade) * core) * fade, 1.0);
+      // Older light is thinner as well as fainter.
+      float width = mix(0.07, 0.2, fade);
+      float core = 1.0 - smoothstep(width * 0.35, width, away);
+      float glow = pow(1.0 - away, 3.5) * 0.3;
+      gl_FragColor = vec4((vTint * glow + mix(vTint, vec3(1.0), 0.1 * fade) * core * 1.3) * fade, 1.0);
       #include <colorspace_fragment>
     }`,
 };
@@ -65,9 +57,7 @@ const flareShader = {
     varying vec3 vTint;
     void main() {
       float away = min(1.0, length(gl_PointCoord - 0.5) * 2.0);
-      float glow = pow(1.0 - away, 3.0) * 0.8;
-      float core = 1.0 - smoothstep(0.05, 0.2, away);
-      gl_FragColor = vec4(vTint * glow + vec3(core * 0.7), 1.0);
+      gl_FragColor = vec4(vTint * pow(1.0 - away, 3.5) * 0.6, 1.0);
       #include <colorspace_fragment>
     }`,
 };
@@ -142,19 +132,32 @@ export class LightTrails extends Group {
     for (const part of this.children) part.frustumCulled = false;
   }
 
-  update(time: number, camera: Vector3, pixels: number): void {
+  /** Glows are sized for a picture this many pixels high. */
+  setPixels(pixels: number): void {
+    FLARES.uniforms.pixels.value = pixels;
+  }
+
+  update(time: number, camera: Vector3): void {
     const { points, side, before, toCamera, pattern, pose } = this;
     const out = this.ribbon.array;
     let o = 0;
     pattern.props.forEach(({ kind }, prop) => {
       points.forEach((point, i) => {
         pattern.sampleProp(pose, prop, time - (i * DURATION) / (SAMPLES - 1));
-        LIGHTS[kind](point, pose);
+        LAMP_OF[kind](point, pose);
         const v = (prop * SAMPLES + i) * 2;
         this.presence.array[v] = this.presence.array[v + 1] = pose.presence;
       });
       points[0].toArray(this.heads.array, prop * 3);
       this.headPresence.array[prop] = this.presence.array[prop * SAMPLES * 2];
+      // As in a real long exposure, the slower the light, the brighter its line.
+      points.forEach((_, i) => {
+        const newer = Math.max(0, i - 1);
+        const older = Math.min(SAMPLES - 1, i + 1);
+        const speed = (points[newer].distanceTo(points[older]) * (SAMPLES - 1)) / ((older - newer) * DURATION);
+        const v = (prop * SAMPLES + i) * 2;
+        this.presence.array[v] = this.presence.array[v + 1] *= Math.min(1.35, Math.sqrt(2.6 / (speed + 0.6)));
+      });
       points.forEach((here, i) => {
         const newer = points[Math.max(0, i - 2)];
         const older = points[Math.min(SAMPLES - 1, i + 2)];
@@ -178,7 +181,6 @@ export class LightTrails extends Group {
       });
     });
     for (const attribute of [this.ribbon, this.heads, this.presence, this.headPresence]) attribute.needsUpdate = true;
-    FLARES.uniforms.pixels.value = pixels;
   }
 
   dispose(): void {

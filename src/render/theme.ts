@@ -6,6 +6,16 @@ export interface SceneTheme {
   surface: string;
   line: string;
   handle: string;
+  /** How solid surfaces look. */
+  surfaceOpacity: number;
+  /** How bright the light that comes from everywhere is, as opposed to that of the props. */
+  daylight: number;
+  /** How bright edges are against the dark. */
+  rim: string;
+  /** How much the floor reflects, how brightly props light it up, and how dark shadows on it are. */
+  mirror: number;
+  pool: number;
+  shadow: number;
 }
 
 export const SCENE_THEMES: Record<'light' | 'dark' | 'glow', SceneTheme> = {
@@ -15,6 +25,12 @@ export const SCENE_THEMES: Record<'light' | 'dark' | 'glow', SceneTheme> = {
     surface: '#c3c9d3',
     line: '#6b7280',
     handle: '#7d8696',
+    surfaceOpacity: 0.55,
+    daylight: 1,
+    rim: '#000000',
+    mirror: 0.42,
+    pool: 0,
+    shadow: 0.13,
   },
   dark: {
     background: '#14161a',
@@ -22,13 +38,25 @@ export const SCENE_THEMES: Record<'light' | 'dark' | 'glow', SceneTheme> = {
     surface: '#3a404b',
     line: '#9aa3b2',
     handle: '#e8eaee',
+    surfaceOpacity: 0.55,
+    daylight: 1,
+    rim: '#101319',
+    mirror: 0.5,
+    pool: 0,
+    shadow: 0.3,
   },
   glow: {
-    background: '#050609',
-    figure: '#1c2029',
+    background: '#04050a',
+    figure: '#171b26',
     surface: '#12151c',
     line: '#4a5262',
     handle: '#3a404c',
+    surfaceOpacity: 0.16,
+    daylight: 0.3,
+    rim: '#2c3550',
+    mirror: 0.8,
+    pool: 0.011,
+    shadow: 0,
   },
 };
 

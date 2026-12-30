@@ -107,7 +107,9 @@ input[aria-invalid='true'] { border-color: var(--error); }
 .top .note { min-height: 2.9em; }
 .note.error { color: var(--error); }
 
-/* Transport */
+/* Transport. It may have reflections behind it. */
+.title, .caption, .ticker { text-shadow: 0 0 6px var(--scene), 0 0 12px var(--scene); }
+.ticker .now { text-shadow: none; }
 .transport { display: grid; gap: 6px; padding: 0 20px 16px; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 .ticker { text-align: center; color: var(--soft); font-size: 17px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
 .ticker b { font-weight: inherit; padding: 1px 2px; border-radius: 4px; }

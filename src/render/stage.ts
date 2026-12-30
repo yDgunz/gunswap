@@ -1,11 +1,14 @@
 import {
   Box3, Color, DirectionalLight, HemisphereLight, PCFShadowMap, PerspectiveCamera, Scene, Spherical, Vector3,
-  WebGLRenderer,
+  PMREMGenerator, WebGLRenderer, type Texture,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createPropPose, type Pattern, type Vec3 } from '../core';
 import { Figure } from './figure';
-import { expandByJuggler, Framing } from './framing';
+import { Finish } from './finish';
+import { Floor } from './floor';
+import { expandByJuggler, Framing, HIGHEST_FLOOR } from './framing';
 import { Materials } from './materials';
 import { PropMeshes } from './propMeshes';
 import { PathLines, SurfaceMeshes } from './scenery';
@@ -50,6 +53,16 @@ const DRIFT = 0.4;
 /** Where to see two people facing each other, and the shape of what they are doing. */
 const BESIDE = new Vector3(1, 0.3, -0.45);
 const UP = new Vector3(0, 1, 0);
+/** How finely to draw, from best to fastest. If a device can't keep up, it moves on to the next. */
+const QUALITY = [
+  { ratio: 2, reflections: true },
+  { ratio: 1.5, reflections: true },
+  { ratio: 1.25, reflections: true },
+  { ratio: 1, reflections: false },
+];
+/** It can't keep up if frames take longer than this on average, in milliseconds, over this many of them. */
+const SLOW_FRAME = 24;
+const TRIAL = 45;
 const STILL = matchMedia('(prefers-reduced-motion: reduce)');
 
 /** Where the camera is: what it looks at, and which way and how far it stands back from that. */
@@ -108,10 +121,19 @@ export class Stage {
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(FOV, 1, 0.05, 60);
   private readonly controls: OrbitControls;
-  private readonly sun = new DirectionalLight('#ffffff', 1.1);
+  private readonly sun = new DirectionalLight('#ffffff');
+  private readonly sky = new HemisphereLight('#ffffff', '#c4c9d4');
   /** Shines from the camera, so that whatever side is on view is evenly lit. */
-  private readonly fill = new DirectionalLight('#ffffff', 1.15);
+  private readonly fill = new DirectionalLight('#ffffff');
+  /** A softly lit room for shiny things to reflect. */
+  private readonly room: Texture;
   private readonly materials = new Materials();
+  private readonly floor = new Floor(this.materials.lamps);
+  private readonly finish: Finish;
+  private quality = 0;
+  private frames = { count: 0, time: 0 };
+  /** Just after drawing less finely, how long frames took before that. It is 0 once there is no more to gain. */
+  private pace = Infinity;
   private readonly resizer: ResizeObserver;
 
   private props?: PropMeshes;
@@ -122,6 +144,8 @@ export class Stage {
   private readonly pose = createPropPose();
 
   private readonly bounds = new Box3();
+  /** Where the floor is, unless the pattern is a routine. */
+  private floorHeight = HIGHEST_FLOOR;
   /** In a routine, the camera follows the action. */
   private framing?: Framing;
   private view: View = 'front';
@@ -138,7 +162,6 @@ export class Stage {
   constructor(private readonly canvas: HTMLCanvasElement, private readonly clearArea: HTMLElement, look: Look) {
     this.look = look;
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
 
@@ -146,8 +169,12 @@ export class Stage {
     this.sun.shadow.radius = 9;
     this.sun.shadow.bias = -0.0005;
     this.sun.shadow.normalBias = 0.01;
-    this.scene.add(this.sun, this.sun.target, new HemisphereLight('#ffffff', '#c4c9d4', 1.75));
-    this.scene.add(this.fill, this.fill.target);
+    this.scene.add(this.sun, this.sun.target, this.sky, this.fill, this.fill.target, this.floor);
+    const generator = new PMREMGenerator(this.renderer);
+    this.room = generator.fromScene(new RoomEnvironment(), 0.04).texture;
+    generator.dispose();
+    this.scene.environment = this.room;
+    this.finish = new Finish(this.renderer, this.scene, this.camera);
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
@@ -263,6 +290,9 @@ export class Stage {
     this.materials.dispose();
     this.sun.dispose();
     this.fill.dispose();
+    this.room.dispose();
+    this.floor.dispose();
+    this.finish.dispose();
     this.renderer.dispose();
   }
 
@@ -274,6 +304,7 @@ export class Stage {
     this.request = 0;
     if (this.playing) {
       // A long gap means the tab was hidden, so carry on from where it was.
+      if (this.lastFrame) this.judge(now - this.lastFrame);
       const elapsed = this.lastFrame ? Math.min((now - this.lastFrame) / 1000, 0.1) : 0;
       this.time += elapsed * this.speed;
       this.lastFrame = now;
@@ -285,6 +316,28 @@ export class Stage {
     this.draw();
     for (const follower of this.followers) follower(this.time);
   };
+
+  /** Draws less finely if frames are taking too long. */
+  private judge(elapsed: number): void {
+    // Longer gaps are from the tab being hidden, or a pattern being prepared.
+    if (elapsed > 250 || !this.pace) return;
+    const { frames } = this;
+    frames.time += elapsed;
+    if (++frames.count < TRIAL) return;
+    const pace = frames.time / frames.count;
+    this.frames = { count: 0, time: 0 };
+    const helped = pace < this.pace * 0.92;
+    this.pace = Infinity;
+    if (!helped) {
+      // That didn't help, so something else sets the pace, such as a phone saving power. Look as good as before.
+      this.quality--;
+      this.pace = 0;
+    } else if (pace > SLOW_FRAME && this.quality < QUALITY.length - 1) {
+      this.quality++;
+      this.pace = pace;
+    } else return;
+    this.resize();
+  }
 
   private shot(): Shot {
     const { camera, controls } = this;
@@ -322,11 +375,18 @@ export class Stage {
       }
       for (const figure of this.figures) figure.update(time);
       this.surfaces?.update(time);
-      this.trails?.update(time, this.camera.position, this.canvas.height);
+      this.trails?.update(time, this.camera.position);
+      this.materials.lamps.update(pattern, time);
+      this.floor.update(time, this.framing?.floorAt(time) ?? this.floorHeight);
     }
     this.fill.position.copy(this.camera.position);
     this.fill.target.position.copy(this.controls.target);
-    this.renderer.render(this.scene, this.camera);
+    const { trails, floor, renderer } = this;
+    if (trails instanceof LightTrails) trails.setPixels(floor.pixels);
+    floor.reflect(renderer, this.scene, this.camera);
+    if (trails instanceof LightTrails) trails.setPixels(this.canvas.height);
+    if (this.look.glow) this.finish.render();
+    else renderer.render(this.scene, this.camera);
   }
 
   private get theme(): SceneTheme {
@@ -337,6 +397,11 @@ export class Stage {
     const { theme } = this;
     this.scene.background = new Color(theme.background);
     this.materials.setTheme(theme);
+    this.floor.setTheme(theme);
+    this.sun.intensity = 1.1 * theme.daylight;
+    this.fill.intensity = 0.6 * theme.daylight;
+    this.sky.intensity = 1.1 * theme.daylight;
+    this.scene.environmentIntensity = 0.3 * theme.daylight;
   }
 
   private clear(): void {
@@ -357,8 +422,10 @@ export class Stage {
     const colors = colorsOf(pattern, look.palette, this.cue?.tints);
     this.props = new PropMeshes(pattern, colors, materials, look.glow);
     this.surfaces = new SurfaceMeshes(pattern, materials);
-    // Shadows are for judging where props meet a surface, so there are none without one.
-    this.sun.castShadow = pattern.surfaces.length > 0;
+    this.sun.castShadow = !look.glow;
+    materials.lamps.setColors(look.glow ? colors : []);
+    const size = this.bounds.getSize(new Vector3());
+    this.floor.setPattern(pattern, colors, this.bounds.getCenter(new Vector3()), Math.max(1, size.x, size.z), look.glow);
     if (look.glow) this.trails = new LightTrails(pattern, colors);
     else if (look.trails) this.trails = new Trails(pattern, colors, materials.trail);
     // There would be far too many of them in a routine.
@@ -386,16 +453,23 @@ export class Stage {
       }
     }
     for (const frame of pattern.frames) expandByJuggler(bounds, frame);
-    for (const { center, right, up, size } of pattern.surfaces) {
+    const grounds: number[] = [];
+    for (const { center, right, up, normal, size } of pattern.surfaces) {
+      let lowest = Infinity;
       for (const [a, b] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
         const corner = new Vector3().copy(center as Vector3);
         corner.addScaledVector(right as Vector3, a * size * 0.8).addScaledVector(up as Vector3, b * size * 0.8);
         bounds.expandByPoint(corner);
+        lowest = Math.min(lowest, center.y + (a * right.y + b * up.y) * size);
       }
+      if (normal.y > 0.8) grounds.push(lowest);
     }
     const largest = pattern.props.some((p) => p.kind === 'club') ? 0.2 : pattern.props.some((p) => p.kind === 'ring') ? 0.16 : 0.08;
     bounds.expandByScalar(largest);
-    this.framing = pattern.isRoutine ? new Framing(pattern, largest) : undefined;
+    // Just below anything that props bounce on.
+    const ground = grounds.length ? Math.min(...grounds) - 0.004 : -Infinity;
+    this.floorHeight = Math.max(ground, Math.min(HIGHEST_FLOOR, bounds.min.y));
+    this.framing = pattern.isRoutine ? new Framing(pattern, largest, ground) : undefined;
 
     const center = bounds.getCenter(new Vector3());
     const reach = bounds.getSize(new Vector3()).length() / 2 + 0.3;
@@ -480,7 +554,13 @@ export class Stage {
     const whole = this.canvas.getBoundingClientRect();
     const clear = this.clearArea.getBoundingClientRect();
     if (!whole.width || !whole.height || !clear.width || !clear.height) return;
+    const { ratio, reflections } = QUALITY[this.quality];
+    const pixels = Math.min(window.devicePixelRatio, ratio);
+    this.renderer.setPixelRatio(pixels);
     this.renderer.setSize(whole.width, whole.height, false);
+    this.finish.setSize(whole.width, whole.height, pixels);
+    this.floor.setSize(whole.width * pixels, whole.height * pixels);
+    this.floor.reflective = reflections;
     // The camera is aimed at the clear area, and its view extended to the rest of the canvas.
     this.camera.setViewOffset(
       clear.width, clear.height, whole.left - clear.left, whole.top - clear.top, whole.width, whole.height,
