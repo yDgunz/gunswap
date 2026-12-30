@@ -147,6 +147,7 @@ input[type='range']::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
 summary { cursor: pointer; font-size: 14px; }
 .item summary .quiet { float: right; margin-top: -4px; }
 .notation dl { display: grid; gap: 8px; font-size: 13px; }
+.notation summary + dl { margin-top: 10px; }
 .notation dt { font-family: var(--mono); overflow-wrap: anywhere; }
 .notation dd { color: var(--soft); }
 .notation summary { font-weight: 600; }

@@ -22,6 +22,23 @@ const PATHS: [string, string][] = [
   ['(30)(10)|(10)(30)', 'A path for each juggler.'],
 ];
 
+const KEYS: [string, string][] = [
+  ['Space', 'Play or pause.'],
+  ['← →', 'Go back or forward one beat.'],
+  ['R', 'Random pattern.'],
+  ['M', 'Open or close the menu.'],
+  ['F', 'Full screen.'],
+];
+
+export function Shortcuts() {
+  return (
+    <details className="notation">
+      <summary>Keyboard shortcuts</summary>
+      <Table rows={KEYS} />
+    </details>
+  );
+}
+
 export function Notation() {
   return (
     <details className="notation">

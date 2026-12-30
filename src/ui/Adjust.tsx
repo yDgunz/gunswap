@@ -6,7 +6,7 @@ import { DEFAULT_SPACING } from '../core/pattern';
 import type { Look } from '../render/stage';
 import type { Palette } from '../render/theme';
 import { Choice, NumberField, Section, Slider, Toggle } from './controls';
-import { Notation } from './Notation';
+import { Notation, Shortcuts } from './Notation';
 
 interface Props {
   spec: PatternSpec;
@@ -107,6 +107,7 @@ export function Adjust({ spec, pattern, look, onChange, onLook }: Props) {
       </Section>
 
       <Notation />
+      <Shortcuts />
     </>
   );
 }

@@ -12,6 +12,7 @@ import { fromQuery, toQuery } from './link';
 import { Transport } from './Transport';
 import { useFullscreen } from './useFullscreen';
 import { useIdle } from './useIdle';
+import { useShortcuts } from './useShortcuts';
 import { useStored } from './useStored';
 
 type Tab = 'patterns' | 'adjust' | 'discover';
@@ -119,17 +120,6 @@ export function App() {
     return () => removeEventListener('popstate', back);
   }, []);
 
-  useEffect(() => {
-    const press = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement;
-      if (event.key !== ' ' || target.closest('input, select, textarea, button, summary')) return;
-      event.preventDefault();
-      setPlaying((p) => !p);
-    };
-    addEventListener('keydown', press);
-    return () => removeEventListener('keydown', press);
-  }, []);
-
   const type = (siteswap: string) => {
     const change: Partial<PatternSpec> = { siteswap };
     // Give bounces something to bounce off, and don't seat new jugglers in old places.
@@ -143,6 +133,20 @@ export function App() {
 
   const juggle = (siteswap: string, mode: Mode) =>
     load({ ...DEFAULT_SPEC, siteswap, props: mode === 'passing' ? ['club'] : spec.props });
+
+  const step = (beats: 1 | -1) => {
+    setPlaying(false);
+    stage?.step(beats);
+  };
+
+  useShortcuts({
+    ' ': () => setPlaying(!playing),
+    arrowleft: () => step(-1),
+    arrowright: () => step(1),
+    r: surprise,
+    m: () => setMenu(!menu),
+    f: () => fullscreen.available && fullscreen.toggle(),
+  });
 
   const share = async () => {
     const link = new URL(toQuery(spec), location.href).href;

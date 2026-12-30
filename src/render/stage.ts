@@ -148,6 +148,18 @@ export class Stage {
     this.invalidate();
   }
 
+  /** Moves to the start of the next beat, or of the one before. */
+  step(beats: 1 | -1): void {
+    if (!this.pattern) return;
+    const { beat } = this.pattern.spec;
+    const { loop } = this.pattern;
+    // Land just inside the beat, so that rounding can't put it in the one before.
+    const nudge = beat * 1e-4;
+    const now = this.time / beat;
+    const next = beats > 0 ? Math.floor(now + 1e-6) + 1 : Math.ceil(now - 1e-3) - 1;
+    this.seek(((next * beat + loop) % loop) + nudge);
+  }
+
   get currentTime(): number {
     return this.time;
   }
