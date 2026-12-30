@@ -1,54 +1,87 @@
-# Gunswap Juggling Animator
+# Gunswap
 
-Gunswap can be found here: [www.gunswap.co](https://www.gunswap.co).
+A 3D juggling animator for the web, driven by [siteswap](https://en.wikipedia.org/wiki/Siteswap).
 
-Gunswap is a web-based juggling animator based on [siteswap notation](https://en.wikipedia.org/wiki/Siteswap). It supports synchronous and multiplex patterns, customizable dwell paths (for patterns such as factory and mills mess), and a variety of other novel inputs.
+- Async, sync, multiplex and passing patterns, with balls, rings and clubs
+- Bounce juggling off any arrangement of flat surfaces
+- Hand paths, for Mills Mess, factory, backcrosses and the like
+- Siteswap search, a throw-by-throw builder, and random patterns to order (clubs only, bouncing, passing...)
+- Endless routines, where tricks run together, balls take to the floor, and props and a partner come and go
+- A throw diagram: drag one landing onto another and the siteswap rewrites itself
+- Light painting, and sound that plays the siteswap as music
+- Links that hold the whole pattern: `?siteswap=531&beat=0.24&props=club`
 
-## Where is the Old Version?
+## Development
 
-Gunswap was completely rebuilt using TypeScript and hosting moved to GitHube Pages. While there are some features from the old version that haven't been ported to the new version, such as bounce support, the new version should provide a more stable foundation for future maintenance.
+Needs Node 22 or later.
 
-## Dev Guidance
+```sh
+npm install
+npm run dev      # develop at http://localhost:5173
+npm test         # run the tests
+npm run build    # type-check and build into dist/
+```
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+Pushing to `master` tests, builds and deploys to [GitHub Pages](https://ydgunz.github.io/gunswap/), by way of the
+`gh-pages` branch.
 
-In the project directory, you can run:
+## How it fits together
 
-### `npm start`
+```
+src/core/     the juggling library: no rendering, no DOM, no dependencies
+src/library/  example patterns, as plain data
+src/render/   three.js scene, driven by a compiled Pattern
+src/audio/    a synthesiser, driven by the same
+src/ui/       React controls
+```
 
-Runs the app in the development mode.<br>
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+`src/core` can be used on its own:
 
-The page will reload if you make edits.<br>
-You will also see any lint errors in the console.
+```ts
+import { createPropPose, DEFAULT_SPEC, Pattern } from './core';
 
-### `npm test`
+const pattern = new Pattern({ ...DEFAULT_SPEC, siteswap: '531', props: ['club'] });
+const pose = createPropPose();
+pattern.sampleProp(pose, 0, 1.5); // where the first club is after 1.5 seconds
+```
 
-Launches the test runner in the interactive watch mode.<br>
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+A pattern goes through these steps, each in its own file:
 
-### `npm run build`
+| Step | File | Result |
+| --- | --- | --- |
+| Parse | `notation.ts`, `handPath.ts` | Throws and hand waypoints |
+| Schedule | `schedule.ts` | Who throws what to whom, checked for collisions, as closed orbits of props |
+| Fly | `flight.ts`, `bounce.ts` | A parabola, or a chain of them, for each throw |
+| Carry | `handTrack.ts`, `props.ts` | A smooth path for each hand, and the spin of each prop |
+| Compile | `pattern.ts` | A `Pattern` |
 
-Builds the app for production to the `build` folder.<br>
-It correctly bundles React in production mode and optimizes the build for the best performance.
+A `Pattern` is closed-form: nothing is simulated or baked into frames. Any prop or hand can be sampled at any
+time without allocating, which is what makes slow motion, scrubbing and trails cheap and exact.
 
-The build is minified and the filenames include the hashes.<br>
-Your app is ready to be deployed!
+### Bounces
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+`bounce.ts` finds how to throw a ball so that it hits the chosen surfaces in order and arrives in the right hand
+on the beat. The first version of Gunswap did this by evolving throws with a genetic algorithm. This one keeps the
+idea of searching over the throw velocity, but traces each path exactly by solving for when a parabola meets a
+plane, and refines it with Newton's method. It starts from throws aimed all over the first surface, collects the
+distinct solutions it reaches (lift, force, hyperlift, hyperforce) and picks the gentlest that fits.
 
-### `npm run eject`
+### Searching
 
-**Note: this is a one-way operation. Once you `eject`, you can’t go back!**
+`machine.ts` treats siteswaps as walks through a graph of states. Async, sync and passing patterns differ only in
+their lanes (one, one per hand, one per juggler), so search, random patterns, the builder, and the ways in and out
+of excited patterns all share it.
 
-If you aren’t satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+### Editing and routines
 
-Instead, it will copy all the configuration files and the transitive dependencies (Webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you’re on your own.
+`timeline.ts` lists every throw at every moment, which drives the diagram. Swapping two landings is the operation
+siteswaps are named after, and it always leaves a valid pattern with the same number of props.
+`routine.ts` joins tricks by the shortest route between their states. The result, an act, is one long siteswap.
+Props join with an `I` and leave with an `O`, and are recycled out of sight, so that they stay on closed orbits.
+Every act begins with the same few seconds of cascade. During those one act can be exchanged for the next without
+anything moving, which is how a routine never ends. `Framing` in `src/render` works out where the camera should be.
 
-You don’t have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn’t feel obligated to use this feature. However we understand that this tool wouldn’t be useful if you couldn’t customize it when you are ready for it.
+## Notation
 
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
+The full list is in the app under **Adjust → Notation**. It follows the earlier versions, including `B{HL2}`,
+`S{2,.1,.1,1}`, `D{.5}`, `C{C}`, `T{P}` and `<3P333|3P333>`.

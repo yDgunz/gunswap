@@ -1,0 +1,77 @@
+import {
+  BufferGeometry, Color, Float32BufferAttribute, Group, Line, LineLoop, Matrix4, Mesh, PlaneGeometry, Vector3,
+  type LineBasicMaterial,
+} from 'three';
+import { createPropPose, type Pattern, type Surface } from '../core';
+import type { Materials } from './materials';
+
+const SAMPLES_PER_SECOND = 90;
+
+/** The whole route each prop takes, as thin lines. */
+export class PathLines extends Group {
+  constructor(pattern: Pattern, colorOf: (path: number) => string, material: LineBasicMaterial) {
+    super();
+    const pose = createPropPose();
+    pattern.paths.forEach((path, i) => {
+      const steps = Math.ceil(path.duration * SAMPLES_PER_SECOND);
+      const points = new Float32Array(steps * 3);
+      const colors = new Float32Array(steps * 3);
+      const color = new Color(colorOf(i));
+      for (let s = 0; s < steps; s++) {
+        path.sampleInto(pose, (path.duration * s) / steps);
+        points.set([pose.position.x, pose.position.y, pose.position.z], s * 3);
+        color.toArray(colors, s * 3);
+      }
+      const geometry = new BufferGeometry()
+        .setAttribute('position', new Float32BufferAttribute(points, 3))
+        .setAttribute('color', new Float32BufferAttribute(colors, 3));
+      this.add(new LineLoop(geometry, material));
+    });
+  }
+
+  dispose(): void {
+    disposeGeometry(this);
+  }
+}
+
+/** The squares that props bounce off. */
+export class SurfaceMeshes extends Group {
+  constructor(surfaces: Surface[], private readonly materials: Materials) {
+    super();
+    for (const { center, right, up, normal, size } of surfaces) {
+      const square = new Mesh(new PlaneGeometry(size * 2, size * 2), materials.surface);
+      square.receiveShadow = true;
+      const s = size;
+      const edge = new Line(
+        new BufferGeometry().setFromPoints(
+          [[-s, -s], [s, -s], [s, s], [-s, s], [-s, -s]].map(([x, y]) => new Vector3(x, y, 0)),
+        ),
+        materials.edge,
+      );
+      const holder = new Group();
+      holder.add(square, edge);
+      holder.applyMatrix4(
+        new Matrix4()
+          .makeBasis(new Vector3().copy(right as Vector3), new Vector3().copy(up as Vector3), new Vector3().copy(normal as Vector3))
+          .setPosition(center.x, center.y, center.z),
+      );
+      this.add(holder);
+    }
+  }
+
+  /** Fades them out while there is nothing to bounce on them. */
+  setPresence(presence: number): void {
+    this.visible = presence > 0;
+    this.materials.fadeSurfaces(presence);
+  }
+
+  dispose(): void {
+    disposeGeometry(this);
+  }
+}
+
+function disposeGeometry(group: Group): void {
+  group.traverse((object) => {
+    if (object instanceof Mesh || object instanceof Line) object.geometry.dispose();
+  });
+}
