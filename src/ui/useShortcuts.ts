@@ -15,6 +15,8 @@ export function useShortcuts(actions: Record<string, () => void>): void {
       const action = latest.current[event.key.toLowerCase()];
       if (!action) return;
       event.preventDefault();
+      // Holding an arrow keeps stepping, but holding a letter shouldn't flicker.
+      if (event.repeat && !event.key.startsWith('Arrow')) return;
       action();
     };
     addEventListener('keydown', press);

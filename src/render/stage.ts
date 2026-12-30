@@ -206,7 +206,7 @@ export class Stage {
     this.invalidate();
   }
 
-  /** Moves to the start of the next beat, or of the one before. */
+  /** Moves to the nearest start of a beat after, or before, where it is now. */
   step(beats: 1 | -1): void {
     if (!this.pattern) return;
     const { beat } = this.pattern.spec;
