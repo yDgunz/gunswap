@@ -43,7 +43,7 @@ export interface Carry {
   lean?: (out: Vec3, time: number) => void;
 }
 
-interface Knot {
+export interface Knot {
   time: number;
   position: Vec3;
   velocity: Vec3;
@@ -202,7 +202,7 @@ export class HandTrack {
   }
 }
 
-function hermiteInto(out: Vec3, a: Knot, b: Knot, t: number): void {
+export function hermiteInto(out: Vec3, a: Knot, b: Knot, t: number): void {
   const h = b.time - a.time;
   const u = Math.min(1, Math.max(0, (t - a.time) / h));
   const v = 1 - u;

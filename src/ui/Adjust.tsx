@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  arrange, noteName, noteOf, SURFACE_PRESETS, type Formation, type Pattern, type PatternSpec, type PropKind, type Stance, type SurfaceSpec,
+  arrange, FLOURISHES, noteName, noteOf, SURFACE_PRESETS, type Formation, type Pattern, type PatternSpec, type PropKind, type Stance, type SurfaceSpec,
 } from '../core';
 import { DEFAULT_SPACING } from '../core/pattern';
 import type { Look } from '../render/stage';
@@ -25,6 +25,9 @@ const PATHS = [
   ['(-20)(20).(20)(-20)', 'Windmill'],
   ['(32)(38,-5,25)(12,0,50)e(36,-5,28)', 'Behind the back'],
 ] as const;
+
+/** These turn the club too, so they mean little for anything else. */
+const CLUB_PATHS = Object.entries(FLOURISHES).map(([name, path]) => [path, name[0].toUpperCase() + name.slice(1)] as const);
 
 const PROPS: Record<string, PropKind[]> = {
   ball: ['ball'],
@@ -103,7 +106,7 @@ export function Adjust({ spec, pattern, look, isShow, onChange, onLook }: Props)
           />
         </label>
         <div className="chips">
-          {PATHS.map(([path, name]) => (
+          {(spec.props.includes('club') ? [...PATHS, ...CLUB_PATHS] : PATHS).map(([path, name]) => (
             <button key={name} type="button" aria-pressed={path === spec.path} onClick={() => onChange({ path })}>
               {name}
             </button>

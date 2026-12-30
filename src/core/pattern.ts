@@ -3,7 +3,7 @@ import { BODY } from './body';
 import { solveBounce } from './bounce';
 import { fall, Flight, GRAVITY } from './flight';
 import { parseHandPaths } from './handPath';
-import { HandTrack, type Carry, type HandPose } from './handTrack';
+import { HandTrack, hermiteInto, type Carry, type HandPose, type Knot } from './handTrack';
 import { parseSiteswap, type Notation, type Side } from './notation';
 import {
   defaultTurns, gripDirectionInto, PROP_SHAPES, ringTurn, Spin, type AxisMotion, type PropKind,
@@ -11,7 +11,7 @@ import {
 import { buildSchedule, lcm, type Schedule, type Toss, type Visit } from './schedule';
 import { arrange, Frame, type Stance } from './stance';
 import { toSurface, type Surface, type SurfaceSpec } from './surface';
-import { add, addScaled, clamp, dot, mod, normalize, scale, setInto, smoothstep, vec, type Vec3 } from './vec3';
+import { add, addScaled, clamp, dot, mod, normalize, scale, setInto, smoothstep, sub, vec, type Vec3 } from './vec3';
 
 /** Everything that defines a pattern. Plain data, so it can be stored, shared and compared. */
 export interface PatternSpec {
@@ -303,6 +303,9 @@ interface Leg {
   back?: Leg;
 }
 
+/** Sets which way a prop leans at a time while it's held. */
+type Lean = (out: Vec3, time: number) => void;
+
 /** Turns a schedule into motion: first flights, then the hands that serve them, then prop orbits. */
 class Compiler {
   private readonly kindOf = new Map<Toss, PropKind>();
@@ -480,7 +483,7 @@ class Compiler {
   }
 
   /** A prop that turns as it's thrown is moving at one speed in the middle, and another where it is held. */
-  private heldVelocity(middle: Vec3, toss: Toss, lean: (out: Vec3, time: number) => void, from: number, to: number): Vec3 {
+  private heldVelocity(middle: Vec3, toss: Toss, lean: Lean, from: number, to: number): Vec3 {
     const reach = PROP_SHAPES[this.kindOf.get(toss)!].grip;
     if (!reach) return middle;
     const [before, after] = [vec(), vec()];
@@ -491,7 +494,7 @@ class Compiler {
   }
 
   /** Which way a prop leans while in the hand, as it rolls from its catch to its throw angle. */
-  private lean(toss: Toss, start: number, end: number): (out: Vec3, time: number) => void {
+  private lean(toss: Toss, start: number, end: number): Lean {
     const { spec, from } = toss;
     const kind = this.kindOf.get(toss)!;
     const shape = PROP_SHAPES[kind];
@@ -515,7 +518,7 @@ class Compiler {
     const release = vec();
     custom?.sampleInto(release, 0);
 
-    return (out, time) => {
+    const plain = (out: Vec3, time: number) => {
       const u = clamp((time - start) / span, 0, 1);
       const blend = smoothstep(u);
       // Each turns at just the rate of the flight where they meet, and has no effect at its other end.
@@ -535,6 +538,42 @@ class Compiler {
       );
       const m = Math.hypot(out.x, out.y, out.z) || 1;
       setInto(out, out.x / m, out.y / m, out.z / m);
+    };
+    return kind === 'club' && from.path.aims.some(Boolean) ? this.flourish(from, plain, start) : plain;
+  }
+
+  /** The way a club leans when its path says where to point it, between its usual catch and throw. */
+  private flourish(visit: Visit, plain: Lean, start: number): Lean {
+    const { aims } = visit.path;
+    const last = aims.length - 1;
+    // One that stays in the hand is still for the rest of its time there, as the hand is.
+    const end = start + this.dwells.get(visit)! * this.spec.beat;
+    const at = (time: number) => {
+      const out = vec();
+      plain(out, time);
+      return out;
+    };
+    const points = aims.flatMap((aim, i) => {
+      const time = start + ((end - start) * i) / last;
+      if (i === 0 || i === last) return [{ time, position: at(time) }];
+      return aim ? [{ time, position: this.frames[visit.juggler].direction(vec(aim.x * signOf(visit.side), aim.y, aim.z)) }] : [];
+    });
+    const between = (a: Vec3, b: Vec3, seconds: number) => scale(sub(b, a), 1 / seconds);
+    const knots = points.map((p, i): Knot => ({
+      ...p,
+      // Meet the spin of the flights, and otherwise head from one direction towards the next.
+      velocity:
+        i === 0 ? between(p.position, at(start + INSTANT), INSTANT)
+        : i === points.length - 1 ? between(at(end - INSTANT), p.position, INSTANT)
+        : between(points[i - 1].position, points[i + 1].position, points[i + 1].time - points[i - 1].time),
+    }));
+    return (out, time) => {
+      let i = 1;
+      if (time >= end) return plain(out, time);
+      while (i < knots.length - 1 && knots[i].time < time) i++;
+      hermiteInto(out, knots[i - 1], knots[i], time);
+      const l = Math.hypot(out.x, out.y, out.z) || 1;
+      setInto(out, out.x / l, out.y / l, out.z / l);
     };
   }
 

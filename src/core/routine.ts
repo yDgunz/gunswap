@@ -1,5 +1,7 @@
 import { hasCollisions } from './collide';
 import { PatternError } from './errors';
+import { FLOURISHES } from './flourish';
+import { splitPaths } from './handPath';
 import { parseSiteswap, type Throw } from './notation';
 import { createPropPose, DEFAULT_SPEC, Pattern, type PatternSpec } from './pattern';
 import type { RandomOptions } from './random';
@@ -51,6 +53,8 @@ const PATHS: readonly Path[] = [
   ['(30)(25)', 'straight up and down'],
   ['(45)(5)', 'long sweeps'],
 ];
+/** The same for clubs, which are turned on the way as well. */
+const CLUB_PATHS: readonly Path[] = Object.entries(FLOURISHES).map(([note, path]) => [path, note]);
 const PLAIN = PATHS[0][0];
 /** The ones that leave most room, for getting from one trick to another. */
 const ROOMY = ['(45)(5)', '(36)(-2)', '(40)(20)', '(28,24)(10,24)', '(45)(15)', '(30,0,8)(10,0,-14)', '(12,0,-12)(34,0,8)'];
@@ -239,7 +243,7 @@ class Composer {
       .map((plain) => ({ plain, siteswap: bounce ? plain.replace(/(?<!\{)[5-9a-f]/g, '$&B') : plain }))
       .filter(({ plain, siteswap }) => !(bounce && siteswap === plain) && !old.has(nameOf(siteswap)));
     for (const { siteswap } of shuffled(choices, this.random).slice(0, 4)) {
-      const paths = shuffled(rehearse(siteswap, this.setting), this.random);
+      const paths = this.varied(rehearse(siteswap, this.setting));
       if (paths.length === 0) continue;
       const part = [beatsOf(siteswap), REST];
       const beats = Math.ceil(PHRASE / part[0].length) * part[0].length;
@@ -264,6 +268,16 @@ class Composer {
       return true;
     }
     return false;
+  }
+
+  /** In any order, except that flourishes take turns with ordinary hand paths. */
+  private varied(paths: readonly Path[]): Path[] {
+    const mixed = shuffled(paths, this.random);
+    const flourishes = mixed.filter((p) => CLUB_PATHS.includes(p));
+    if (flourishes.length === 0) return mixed;
+    const others = mixed.filter((p) => !CLUB_PATHS.includes(p));
+    const turns = this.random() < 0.5 ? [flourishes, others] : [others, flourishes];
+    return mixed.flatMap((_, i) => turns.flatMap((t) => t.slice(i, i + 1)));
   }
 
   /** Someone joins in, juggles, passes for a while and leaves again. */
@@ -296,7 +310,7 @@ class Composer {
 
   private add(juggler: number, throws: string[], path: string): void {
     const part = this.parts[juggler];
-    const cycle = path.split('.');
+    const cycle = splitPaths(path);
     part.text.push(...throws);
     // Hand paths are dealt out to throws, but not to empty hands.
     part.paths.push(...throws.filter((t) => t !== '0').map((_, i) => cycle[i % cycle.length]));
@@ -434,7 +448,8 @@ function rehearse(siteswap: string, setting: PatternSpec): readonly Path[] {
   const key = `${siteswap} ${setting.props} ${setting.beat}`;
   let clean = rehearsals.get(key);
   if (!clean) {
-    clean = PATHS.filter(([path]) => !collides({ ...setting, siteswap, path }));
+    const paths = setting.props.includes('club') ? [...PATHS, ...CLUB_PATHS] : PATHS;
+    clean = paths.filter(([path]) => !collides({ ...setting, siteswap, path }));
     rehearsals.set(key, clean);
   }
   return clean;

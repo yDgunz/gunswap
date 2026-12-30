@@ -1,4 +1,4 @@
-import { arrange, DEFAULT_SPEC, SURFACE_PRESETS, type PatternSpec } from '../core';
+import { arrange, DEFAULT_SPEC, FLOURISHES, SURFACE_PRESETS, type PatternSpec } from '../core';
 import { SONG_EXAMPLES } from './songs';
 
 export interface Example {
@@ -22,6 +22,11 @@ const example = (name: string, siteswap: string, rest: Partial<PatternSpec> = {}
 const lift = { beat: 0.3, path: '(30)(22)', surfaces: SURFACE_PRESETS.floor };
 const force = { beat: 0.26, path: '(30)(15)', surfaces: SURFACE_PRESETS.floor };
 const clubs = { props: ['club' as const], beat: 0.28 };
+
+const { chops, tomahawks, fans, wipers } = FLOURISHES;
+const plain = '(30)(10)';
+/** Slow enough to see what the club is doing. */
+const flourish = { ...clubs, beat: 0.3 };
 
 export const EXAMPLES: ExampleGroup[] = [
   {
@@ -77,6 +82,20 @@ export const EXAMPLES: ExampleGroup[] = [
       example('Four club fountain', '4', { ...clubs, path: '(34)(18)' }),
       example('Five club cascade', '5', { ...clubs, beat: 0.26, path: '(34)(10)' }),
       example('One of each', '441', { props: ['ball', 'club', 'ring'], beat: 0.28 }),
+    ],
+  },
+  {
+    name: 'Club tricks',
+    examples: [
+      example('Chops', '3', { ...flourish, path: chops }),
+      example('Chop on one side', '3', { ...flourish, path: `${chops}.${plain}` }),
+      example('Tomahawks', '3', { ...flourish, path: tomahawks }),
+      example('Low swings', '3', { ...flourish, path: FLOURISHES['low swings'] }),
+      example('Fans', '3', { ...flourish, path: fans }),
+      example('Wipers', '3', { ...flourish, path: wipers }),
+      example('Medley', '3', { ...flourish, path: Object.values(FLOURISHES).map((path) => `${path}*2.${plain}*2`).join('.') }),
+      example('Four club chops', '4', { ...flourish, path: chops }),
+      example('531 with chops', '531', { ...flourish, path: chops }),
     ],
   },
   {

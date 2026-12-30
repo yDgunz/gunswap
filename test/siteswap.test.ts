@@ -92,7 +92,13 @@ describe('parseHandPaths', () => {
     expect(second).toHaveLength(1);
   });
 
-  it.each(['', '30', '(a)', '(1,2,3,4)', '(10).', '(1,)'])('rejects %j', (text) =>
+  it('reads which way to point a club', () => {
+    const [[first, second]] = parseHandPaths('(30)(20,5){0,.5,0}(10).(30)(10)');
+    expect(first.aims).toEqual([undefined, { x: 0, y: 1, z: 0 }, undefined]);
+    expect(second.aims).toEqual([undefined, undefined]);
+  });
+
+  it.each(['(1){0,1,0}(2)', '(1)(2){0,1,0}', '(1)(2){0,1}(3)', '(1)(2){0,0,0}(3)', '(1)(2)e(3){0,1,0}', '{0,1,0}(1)', '', '30', '(a)', '(1,2,3,4)', '(10).', '(1,)'])('rejects %j', (text) =>
     expect(() => parseHandPaths(text)).toThrow(expect.objectContaining({ name: 'PatternError' })),
   );
 });

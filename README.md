@@ -5,6 +5,7 @@ A 3D juggling animator for the web, driven by [siteswap](https://en.wikipedia.or
 - Async, sync, multiplex and passing patterns, with balls, rings and clubs
 - Bounce juggling off any arrangement of flat surfaces
 - Hand paths, for Mills Mess, factory, backcrosses and the like
+- Club flourishes, such as chops and tomahawks, that turn the club while it's in the hand
 - Siteswap search, a throw-by-throw builder, and random patterns to order (clubs only, bouncing, passing...)
 - Endless routines, where tricks run together, balls take to the floor, and props and a partner come and go
 - A throw diagram: drag one landing onto another and the siteswap rewrites itself
