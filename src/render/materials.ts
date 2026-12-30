@@ -2,7 +2,7 @@ import {
   DoubleSide, LineBasicMaterial, MeshBasicMaterial, MeshLambertMaterial, MeshPhysicalMaterial, MeshStandardMaterial,
   ShaderMaterial,
 } from 'three';
-import { Lamps } from './lamps';
+import { EXPOSE, Lamps } from './lamps';
 import type { SceneTheme } from './theme';
 
 const EDGE_OPACITY = 0.5;
@@ -24,9 +24,10 @@ const LAMP = {
     varying vec3 vTint;
     varying vec3 vNormal;
     varying vec3 vEye;
+    ${EXPOSE}
     void main() {
       float facing = abs(dot(normalize(vNormal), normalize(vEye)));
-      gl_FragColor = vec4(vTint * (1.0 + 1.3 * facing) + vec3(0.5) * pow(facing, 7.0), 1.0);
+      gl_FragColor = vec4(expose(vTint * (1.0 + 1.3 * facing) + vec3(0.6) * pow(facing, 5.0)), 1.0);
       #include <colorspace_fragment>
     }`,
 };

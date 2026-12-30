@@ -59,6 +59,8 @@ export const createHandPose = (): HandPose => ({
   position: vec(),
   palm: vec(0, 1, 0),
   fingers: vec(0, 0, -1),
+  grip: 0,
+  handle: 0,
 });
 
 /** Throws leave at least this much of a beat to fly, and hands this much to reach the next catch. */
@@ -428,6 +430,7 @@ class Compiler {
         tossVelocity: average(thrown.map((t) => this.legs.get(t)!.flight.tossVelocity)),
         catchGrip: caught[0]?.spec.catch ?? 'standard',
         tossGrip: thrown[0]?.spec.toss ?? 'standard',
+        kind: this.kindOf.get(visit.tosses[0])!,
       };
     });
     return new HandTrack(carries, this.schedule.period * beat, this.frames[juggler], signOf(side));

@@ -1,17 +1,18 @@
 import {
-  Box3, Color, DirectionalLight, HemisphereLight, PCFShadowMap, PerspectiveCamera, Scene, Spherical, Vector3,
-  PMREMGenerator, WebGLRenderer, type Texture,
+  Box3, Color, DirectionalLight, Group, HemisphereLight, LineLoop, Mesh, PCFShadowMap, PerspectiveCamera,
+  PlaneGeometry, Scene, Spherical, Vector3, PMREMGenerator, WebGLRenderer, type Texture,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createPropPose, type Pattern, type Vec3 } from '../core';
 import { Figure } from './figure';
-import { Finish } from './finish';
 import { Floor } from './floor';
-import { expandByJuggler, Framing, HIGHEST_FLOOR } from './framing';
+import { HIGHEST_FLOOR, type Framing } from './framing';
 import { Materials } from './materials';
 import { PropMeshes } from './propMeshes';
 import { PathLines, SurfaceMeshes } from './scenery';
+import { sculptureOf } from './sculpt';
+import { spaceOf } from './space';
 import { colorsOf, pathColor, SCENE_THEMES, type Palette, type SceneTheme } from './theme';
 import { LightTrails } from './lightTrails';
 import { Trails } from './trails';
@@ -53,18 +54,13 @@ const DRIFT = 0.4;
 /** Where to see two people facing each other, and the shape of what they are doing. */
 const BESIDE = new Vector3(1, 0.3, -0.45);
 const UP = new Vector3(0, 1, 0);
-/** How finely to draw, from best to fastest. If a device can't keep up, it moves on to the next. */
-const QUALITY = [
-  { ratio: 1.75, reflections: true },
-  { ratio: 1.4, reflections: true },
-  { ratio: 1.15, reflections: true },
-  { ratio: 1, reflections: false },
-];
+/** How many pixels to draw for each one of the page's, from best to fastest. If a device can't keep up, it moves on to the next. */
+const QUALITY = [1.5, 1.25, 1, 0.8];
 /** Large windows are drawn less finely, or they would have far more to draw than small ones. */
-const MOST_PIXELS = 2.6e6;
+const MOST_PIXELS = 2.2e6;
 /** It can't keep up if frames take longer than this on average, in milliseconds, over this many of them. */
-const SLOW_FRAME = 19;
-const TRIAL = 45;
+const SLOW_FRAME = 17.8;
+const TRIAL = 90;
 const STILL = matchMedia('(prefers-reduced-motion: reduce)');
 
 /** Where the camera is: what it looks at, and which way and how far it stands back from that. */
@@ -131,12 +127,13 @@ export class Stage {
   private readonly room: Texture;
   private readonly materials = new Materials();
   private readonly floor = new Floor(this.materials.lamps);
-  private readonly finish: Finish;
   private quality = 0;
   private frames = { count: 0, time: 0 };
   /** Just after drawing less finely, how long frames took before that. It is 0 once there is no more to gain. */
   private pace = Infinity;
   private readonly resizer: ResizeObserver;
+  private readonly idle: number;
+  private isWarm = false;
 
   private props?: PropMeshes;
   private trails?: Trails | LightTrails;
@@ -163,12 +160,12 @@ export class Stage {
    */
   constructor(private readonly canvas: HTMLCanvasElement, private readonly clearArea: HTMLElement, look: Look) {
     this.look = look;
-    this.renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
 
-    this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.radius = 9;
+    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.radius = 5;
     this.sun.shadow.bias = -0.0005;
     this.sun.shadow.normalBias = 0.01;
     this.scene.add(this.sun, this.sun.target, this.sky, this.fill, this.fill.target, this.floor);
@@ -176,7 +173,6 @@ export class Stage {
     this.room = generator.fromScene(new RoomEnvironment(), 0.04).texture;
     generator.dispose();
     this.scene.environment = this.room;
-    this.finish = new Finish(this.renderer);
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
@@ -195,6 +191,8 @@ export class Stage {
     this.resizer.observe(canvas);
     this.resizer.observe(clearArea);
     this.applyTheme();
+    // The juggler's own view needs this. Get it ready while nothing else is going on.
+    this.idle = window.setTimeout(() => sculptureOf('arms'), 1500);
   }
 
   show(pattern: Pattern, cue: Cue): void {
@@ -213,6 +211,11 @@ export class Stage {
     if (fresh || crowdChanged) this.setView(bestView(pattern));
     else if (this.framed) this.frame();
     this.invalidate();
+  }
+
+  /** Measures a pattern that will soon be shown, so that it doesn't have to be done then. */
+  prepare(pattern: Pattern): void {
+    spaceOf(pattern);
   }
 
   setLook(look: Look): void {
@@ -286,6 +289,7 @@ export class Stage {
 
   dispose(): void {
     cancelAnimationFrame(this.request);
+    clearTimeout(this.idle);
     this.resizer.disconnect();
     this.controls.dispose();
     this.clear();
@@ -294,7 +298,6 @@ export class Stage {
     this.fill.dispose();
     this.room.dispose();
     this.floor.dispose();
-    this.finish.dispose();
     this.renderer.dispose();
   }
 
@@ -328,7 +331,7 @@ export class Stage {
     if (++frames.count < TRIAL) return;
     const pace = frames.time / frames.count;
     this.frames = { count: 0, time: 0 };
-    const helped = pace < this.pace * 0.92;
+    const helped = pace < this.pace * 0.95;
     this.pace = Infinity;
     if (!helped) {
       // That didn't help, so something else sets the pace, such as a phone saving power. Look as good as before.
@@ -368,8 +371,31 @@ export class Stage {
     this.invalidate();
   }
 
+  /**
+   * A device can take a while over the first thing it draws with each material. In a routine that would be
+   * in the middle of the show, when a floor to bounce on or a partner appears, so get it over with at the start.
+   */
+  private warmUp(pattern: Pattern): void {
+    const { materials, renderer, scene } = this;
+    const square = new PlaneGeometry();
+    const partner = new Figure(pattern, 0, materials.visitor);
+    const parts = new Group().add(new Mesh(square, materials.surface), new LineLoop(square, materials.edge), partner);
+    parts.traverse((part) => (part.frustumCulled = false));
+    scene.add(parts);
+    // It is only drawn on a single pixel, and then painted over.
+    renderer.setScissorTest(true);
+    renderer.setScissor(0, 0, 1, 1);
+    renderer.render(scene, this.camera);
+    renderer.setScissorTest(false);
+    scene.remove(parts);
+    square.dispose();
+    partner.dispose();
+    this.isWarm = true;
+  }
+
   private draw(): void {
     const { pattern, time, pose } = this;
+    if (pattern?.isRoutine && !this.isWarm) this.warmUp(pattern);
     if (pattern && this.props) {
       for (let i = 0; i < pattern.props.length; i++) {
         pattern.sampleProp(pose, i, time);
@@ -383,11 +409,8 @@ export class Stage {
     }
     this.fill.position.copy(this.camera.position);
     this.fill.target.position.copy(this.controls.target);
-    const { trails, floor, renderer } = this;
-    if (trails instanceof LightTrails) trails.setPixels(floor.pixels);
-    floor.reflect(renderer, this.scene, this.camera);
-    if (trails instanceof LightTrails) trails.setPixels(this.canvas.height);
-    this.finish.render(this.scene, this.camera, this.look.glow);
+    if (this.trails instanceof LightTrails) this.trails.setPixels(this.canvas.height);
+    this.renderer.render(this.scene, this.camera);
   }
 
   private get theme(): SceneTheme {
@@ -437,41 +460,25 @@ export class Stage {
       const colorOf = (path: number) => (shared && pathColor(look.palette, path)) || (shared ? theme.line : colors[path]);
       this.paths = new PathLines(pattern, colorOf, materials.path);
     }
-    if (look.figure) this.figures = pattern.frames.map((_, j) => new Figure(pattern, j, pattern.isRoutine && j > 0 ? materials.visitor : materials.figure));
+    this.figures = this.figuresOf(pattern);
     for (const part of [this.surfaces, this.props, this.trails, this.paths, ...this.figures])
       if (part) this.scene.add(part);
     this.showBodies();
   }
 
-  /** Finds the space the pattern needs, and points the light at it. */
+  private figuresOf(pattern: Pattern): Figure[] {
+    const { figure, visitor } = this.materials;
+    if (!this.look.figure) return [];
+    return pattern.frames.map((_, j) => new Figure(pattern, j, pattern.isRoutine && j > 0 ? visitor : figure));
+  }
+
+  /** Makes room for the pattern, and points the light at it. */
   private measure(pattern: Pattern): void {
-    const { bounds, pose } = this;
-    bounds.makeEmpty();
-    for (const path of pattern.paths) {
-      const steps = Math.ceil(path.duration * 24);
-      for (let i = 0; i < steps; i++) {
-        path.sampleInto(pose, (path.duration * i) / steps);
-        if (pose.presence === 1) bounds.expandByPoint(pose.position as Vector3);
-      }
-    }
-    for (const frame of pattern.frames) expandByJuggler(bounds, frame);
-    const grounds: number[] = [];
-    for (const { center, right, up, normal, size } of pattern.surfaces) {
-      let lowest = Infinity;
-      for (const [a, b] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
-        const corner = new Vector3().copy(center as Vector3);
-        corner.addScaledVector(right as Vector3, a * size * 0.8).addScaledVector(up as Vector3, b * size * 0.8);
-        bounds.expandByPoint(corner);
-        lowest = Math.min(lowest, center.y + (a * right.y + b * up.y) * size);
-      }
-      if (normal.y > 0.8) grounds.push(lowest);
-    }
-    const largest = pattern.props.some((p) => p.kind === 'club') ? 0.2 : pattern.props.some((p) => p.kind === 'ring') ? 0.16 : 0.08;
-    bounds.expandByScalar(largest);
-    // Just below anything that props bounce on.
-    const ground = grounds.length ? Math.min(...grounds) - 0.004 : -Infinity;
-    this.floorHeight = Math.max(ground, Math.min(HIGHEST_FLOOR, bounds.min.y));
-    this.framing = pattern.isRoutine ? new Framing(pattern, largest, ground) : undefined;
+    const { bounds } = this;
+    const space = spaceOf(pattern);
+    bounds.copy(space.bounds);
+    this.floorHeight = space.floor;
+    this.framing = space.framing;
 
     const center = bounds.getCenter(new Vector3());
     const reach = bounds.getSize(new Vector3()).length() / 2 + 0.3;
@@ -527,7 +534,7 @@ export class Stage {
 
   /** From the juggler's own view, their body would hide the pattern. It stays until the camera gets there. */
   private showBodies(): void {
-    this.figures.forEach((figure, i) => (figure.body.visible = this.view !== 'juggler' || !!this.glide || i > 0));
+    this.figures.forEach((figure, i) => (figure.isViewer = this.view === 'juggler' && !this.glide && i === 0));
   }
 
   /** How far back along `direction` every corner of the bounds comes into view. */
@@ -556,13 +563,9 @@ export class Stage {
     const whole = this.canvas.getBoundingClientRect();
     const clear = this.clearArea.getBoundingClientRect();
     if (!whole.width || !whole.height || !clear.width || !clear.height) return;
-    const { ratio, reflections } = QUALITY[this.quality];
-    const pixels = Math.min(window.devicePixelRatio, ratio, Math.sqrt(MOST_PIXELS / (whole.width * whole.height)));
+    const pixels = Math.min(window.devicePixelRatio, QUALITY[this.quality], Math.sqrt(MOST_PIXELS / (whole.width * whole.height)));
     this.renderer.setPixelRatio(pixels);
     this.renderer.setSize(whole.width, whole.height, false);
-    this.finish.setSize(whole.width * pixels, whole.height * pixels);
-    this.floor.setSize(whole.width * pixels, whole.height * pixels);
-    this.floor.reflective = reflections;
     // The camera is aimed at the clear area, and its view extended to the rest of the canvas.
     this.camera.setViewOffset(
       clear.width, clear.height, whole.left - clear.left, whole.top - clear.top, whole.width, whole.height,

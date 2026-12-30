@@ -1,16 +1,13 @@
 import {
-  Bone, Group, Matrix4, Mesh, Quaternion, Skeleton, SkinnedMesh, SphereGeometry, Vector3, type Material,
+  Bone, Group, Matrix4, Quaternion, Skeleton, SkinnedMesh, Vector3, type Material,
 } from 'three';
 import { createHandPose, solveArm, type HandPose, type Pattern, type Side, type Vec3 } from '../core';
-import { boneOf, BONES, REST, sculptureOf, WRIST_BACK, type HandShape } from './sculpt';
+import { bend, gapOf, turnOf } from './grip';
+import { boneOf, BONES, DIGITS, fingerBoneOf, REST, sculptureOf, WRIST_BACK } from './sculpt';
 
 const UP = new Vector3(0, 1, 0);
-/** From a prop to the middle of the hand that holds it. */
-const GAP: Record<HandShape, number> = { palm: 0.048, fist: 0 };
 /** How far away jugglers come from, in metres. */
 const STEP_BACK = 1.5;
-/** Closes off the arms when there is no body for them to belong to. */
-const STUMP = new SphereGeometry(0.046, 24, 16);
 
 /** How an arm is laid out when it is modelled, with each half pointing along y. */
 interface RestPose {
@@ -33,6 +30,12 @@ const rest = (side: 1 | -1): RestPose & { joints: Record<'shoulder' | 'elbow' | 
 };
 const RESTS = { left: rest(-1), right: rest(1) };
 
+/** Where a finger bends, from the wrist. */
+function jointOf(side: 1 | -1, digit: number, joint: 0 | 1): Vector3 {
+  const { x, y, z } = DIGITS[digit][joint][0];
+  return new Vector3(x * side, y, z - WRIST_BACK);
+}
+
 /** For each bone, the way back from where it is modelled. */
 const INVERSES = Array.from({ length: BONES }, () => new Matrix4());
 for (const side of ['left', 'right'] as const) {
@@ -44,15 +47,18 @@ for (const side of ['left', 'right'] as const) {
   place(1, joints.elbow, fore);
   place(2, joints.elbow, fore);
   place(3, joints.wrist, new Quaternion());
+  DIGITS.forEach((_, digit) => {
+    for (const joint of [0, 1] as const) {
+      const { x, y, z } = jointOf(sign, digit, joint).add(joints.wrist);
+      INVERSES[fingerBoneOf(sign, digit, joint)].makeTranslation(-x, -y, -z);
+    }
+  });
 }
 
 /** A simple juggler, all of a piece, whose arms reach for wherever the pattern puts the hands. */
 export class Figure extends Group {
-  /** Head and torso, without the arms. */
-  readonly body: SkinnedMesh;
+  private readonly body: SkinnedMesh;
   private readonly bones = Array.from({ length: BONES }, () => new Bone());
-  private readonly stumps: Mesh[];
-  private readonly shape: HandShape;
   private readonly pose: HandPose = createHandPose();
   private readonly facing = new Quaternion();
   private readonly wrist = new Vector3();
@@ -69,22 +75,28 @@ export class Figure extends Group {
   constructor(private readonly pattern: Pattern, private readonly juggler: number, private readonly material: Material) {
     super();
     const frame = pattern.frames[juggler];
-    this.shape = pattern.props.some((p) => p.kind === 'ball') ? 'palm' : 'fist';
-    const { trunk, arms } = sculptureOf(this.shape);
-    const skeleton = new Skeleton(this.bones, INVERSES);
-    const part = (geometry: typeof trunk) => {
-      const mesh = new SkinnedMesh(geometry, material);
-      mesh.bind(skeleton, new Matrix4());
-      mesh.castShadow = true;
-      mesh.frustumCulled = false;
-      return mesh;
-    };
-    this.body = part(trunk);
-    this.stumps = [new Mesh(STUMP, material), new Mesh(STUMP, material)];
+    this.body = new SkinnedMesh(sculptureOf('whole'), material);
+    this.body.bind(new Skeleton(this.bones, INVERSES), new Matrix4());
+    this.body.castShadow = true;
+    this.body.frustumCulled = false;
     this.facing.setFromAxisAngle(UP, (-frame.stance.facing * Math.PI) / 180);
     this.bones[0].position.copy(frame.point({ x: 0, y: 0, z: 0 }) as Vector3);
     this.bones[0].quaternion.copy(this.facing);
-    this.add(this.body, part(arms), ...this.stumps, ...this.bones);
+    // Fingers belong to the hand, and everything else is put in its place directly.
+    for (const side of [1, -1] as const)
+      DIGITS.forEach((_, digit) => {
+        const [near, far] = ([0, 1] as const).map((joint) => this.bones[fingerBoneOf(side, digit, joint)]);
+        near.position.copy(jointOf(side, digit, 0));
+        far.position.copy(jointOf(side, digit, 1)).sub(near.position);
+        this.bones[boneOf(side, 3)].add(near);
+        near.add(far);
+      });
+    this.add(this.body, ...this.bones.slice(0, 9));
+  }
+
+  /** Whether there is only as much of them to be seen as they can see themselves. */
+  set isViewer(isViewer: boolean) {
+    this.body.geometry = sculptureOf(isViewer ? 'arms' : 'whole');
   }
 
   update(time: number): void {
@@ -95,12 +107,10 @@ export class Figure extends Group {
     if (!this.visible) return;
     if (this.material.transparent) this.material.opacity = presence;
     this.position.copy(frame.direction({ x: 0, y: 0, z: STEP_BACK * (1 - presence) ** 2 }) as Vector3);
-    (['left', 'right'] as const).forEach((side, i) => {
+    for (const side of ['left', 'right'] as const) {
       this.pattern.sampleHand(this.pose, this.juggler, side, time);
       this.placeArm(side);
-      this.stumps[i].visible = !this.body.visible;
-      this.stumps[i].position.copy(this.shoulder);
-    });
+    }
   }
 
   private placeArm(side: Side): void {
@@ -112,11 +122,12 @@ export class Figure extends Group {
 
     // Square the fingers up with the palm. The hand's long axis is z and its palm is +y.
     right.copy(pose.fingers as Vector3).cross(pose.palm as Vector3).normalize();
+    right.applyAxisAngle(pose.palm as Vector3, turnOf(pose.grip, pose.handle) * sign);
     back.copy(right).cross(pose.palm as Vector3);
     hand.setFromRotationMatrix(basis.makeBasis(right, pose.palm as Vector3, back));
     wrist.copy(pose.position as Vector3)
-      .addScaledVector(pose.palm as Vector3, -GAP[this.shape])
-      .addScaledVector(back, WRIST_BACK[this.shape]);
+      .addScaledVector(pose.palm as Vector3, -gapOf(pose.handle))
+      .addScaledVector(back, WRIST_BACK);
     const arm = solveArm(frame.local(wrist), sign);
     shoulder.copy(frame.point(arm.shoulder) as Vector3);
     elbow.copy(frame.point(arm.elbow) as Vector3);
@@ -135,6 +146,11 @@ export class Figure extends Group {
     swing(foreBone, elbow, wrist, fore, lengths.fore);
     handBone.position.copy(wrist);
     handBone.quaternion.copy(hand);
+    for (let digit = 0; digit < DIGITS.length; digit++)
+      bend(
+        [bones[fingerBoneOf(sign, digit, 0)].quaternion, bones[fingerBoneOf(sign, digit, 1)].quaternion],
+        digit, sign, pose.grip, pose.handle,
+      );
 
     // The hand's turn about the forearm is spread along it, as in a real one.
     const { x, y, z, w } = turn.conjugate().premultiply(hand);

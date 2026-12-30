@@ -12,6 +12,7 @@ import { Help } from './Help';
 import { Ladder } from './Ladder';
 import { Library } from './Library';
 import { fromQuery, toQuery } from './link';
+import { patternOf } from './patternOf';
 import { Score } from './Score';
 import { Touching } from './Touching';
 import { Transport } from './Transport';
@@ -37,7 +38,7 @@ type Compiled = { pattern: Pattern } | { error: PatternError };
 
 function compile(spec: PatternSpec): Compiled {
   try {
-    return { pattern: new Pattern(spec) };
+    return { pattern: patternOf(spec) };
   } catch (error) {
     if (error instanceof PatternError) return { error };
     throw error;
@@ -89,7 +90,7 @@ export function App() {
   // While what's typed doesn't make sense, keep juggling the last thing that did.
   const last = useRef<Pattern>(undefined);
   if ('pattern' in compiled) last.current = compiled.pattern;
-  const pattern = (last.current ??= new Pattern(FIRST));
+  const pattern = (last.current ??= patternOf(FIRST));
 
   const latestRandom = useRef(random);
   latestRandom.current = random;
@@ -270,8 +271,9 @@ export function App() {
     }
   };
 
-  const collisions = useMemo(() => findCollisions(pattern), [pattern]);
-  const summary = useMemo(() => describe(pattern, collisions.length), [pattern, collisions]);
+  // Neither can be worked out in a single frame, so for a routine it's done elsewhere, or not at all.
+  const collisions = useMemo(() => act?.collisions ?? findCollisions(pattern), [pattern, act]);
+  const summary = useMemo(() => (act ? '' : describe(pattern, collisions.length)), [pattern, act, collisions]);
 
   return (
     <div className="app" data-menu={menu || undefined} data-idle={idle || undefined}>

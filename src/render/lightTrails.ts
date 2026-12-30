@@ -3,14 +3,15 @@ import {
   OneFactor, Points, ShaderMaterial, Vector3,
 } from 'three';
 import { createPropPose, type Pattern } from '../core';
-import { LAMP_OF } from './lamps';
+import { EXPOSE, LAMP_OF } from './lamps';
 
 const SAMPLES = 140;
 /** How long the light lingers, in seconds of juggling. */
 const DURATION = 1.5;
 /** Half the width of the ribbon, most of which is glow. */
 const WIDTH = 0.06;
-const FLARE = 0.4;
+/** How wide the glow around a light is, in metres. */
+const FLARE = 1;
 
 const ribbonShader = {
   vertexShader: /* glsl */ `
@@ -30,6 +31,7 @@ const ribbonShader = {
     varying vec3 vTint;
     varying vec2 vPlace;
     varying float vPresence;
+    ${EXPOSE}
     void main() {
       float away = abs(vPlace.x);
       float fade = pow(1.0 - vPlace.y, 1.8) * vPresence;
@@ -37,7 +39,7 @@ const ribbonShader = {
       float width = mix(0.07, 0.2, fade);
       float core = 1.0 - smoothstep(width * 0.35, width, away);
       float glow = pow(1.0 - away, 3.5) * 0.3;
-      gl_FragColor = vec4((vTint * glow + mix(vTint, vec3(1.0), 0.1 * fade) * core * 1.3) * fade, 1.0);
+      gl_FragColor = vec4(expose((vTint * glow + mix(vTint, vec3(1.0), 0.12 * fade) * core * 1.3) * fade), 1.0);
       #include <colorspace_fragment>
     }`,
 };
@@ -51,14 +53,18 @@ const flareShader = {
     void main() {
       vTint = tint;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      gl_PointSize = presence * ${FLARE} * projectionMatrix[1][1] * pixels * 0.5 / gl_Position.w;
+      gl_PointSize = presence * ${FLARE.toFixed(2)} * projectionMatrix[1][1] * pixels * 0.5 / gl_Position.w;
     }`,
   fragmentShader: /* glsl */ `
     varying vec3 vTint;
+    ${EXPOSE}
     void main() {
       float away = min(1.0, length(gl_PointCoord - 0.5) * 2.0);
-      gl_FragColor = vec4(vTint * pow(1.0 - away, 3.5) * 0.6, 1.0);
+      float left = 1.0 - away;
+      gl_FragColor = vec4(expose(vTint * (0.75 * pow(left, 14.0) + 0.07 * left * left * left)), 1.0);
       #include <colorspace_fragment>
+      // A little grain keeps such a faint gradient from showing steps.
+      gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
     }`,
 };
 

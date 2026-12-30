@@ -7,21 +7,22 @@ const CELL = 0.0075;
 /** Space is searched for the surface in blocks this many cells wide. */
 const BLOCK = 5;
 
-/** A hand is a palm for balls, or a fist for things with a handle. */
-export type HandShape = 'palm' | 'fist';
-
 /** The arms are modelled as they are when waiting for a catch, so that they are hardly ever bent far from it. */
 const WRIST = vec(0.235, 1.0, 0.03);
 const { shoulder: SHOULDER, elbow: ELBOW } = solveArm(WRIST, 1);
 /** From the middle of the hand back to the wrist. */
-export const WRIST_BACK: Record<HandShape, number> = { palm: 0.05, fist: 0.034 };
+export const WRIST_BACK = 0.05;
 
 /** The joints of the right arm as it is modelled. The left is its mirror image. */
 export const REST = { shoulder: SHOULDER, elbow: ELBOW, wrist: WRIST };
 
-/** What moves the body: the torso, then for each arm its upper half, two halves of the forearm that share its twist, and the hand. */
-export const BONES = 9;
+/**
+ * What moves the body: the torso, then for each arm its upper half, two halves of the forearm that share its twist, and the hand,
+ * and then two for each finger and thumb.
+ */
+export const BONES = 29;
 export const boneOf = (side: 1 | -1, part: 0 | 1 | 2 | 3): number => (side > 0 ? 1 : 5) + part;
+export const fingerBoneOf = (side: 1 | -1, digit: number, joint: 0 | 1): number => (side > 0 ? 9 : 19) + digit * 2 + joint;
 
 const { sqrt, min, max, abs, hypot } = Math;
 const unit = (v: number) => min(1, max(0, v));
@@ -116,51 +117,73 @@ const arm = (x: number, y: number, z: number) =>
   blend(limb(x, y, z, SHOULDER, ELBOW, UPPER), limb(x, y, z, ELBOW, WRIST, LOWER), 0.025);
 
 type Rod = [Vec3, Vec3, number, number];
-const finger = (x: number, reach: number, r: number): Rod[] => [
-  [vec(x * 0.92, -0.004, -0.022), vec(x * 1.02, 0.001, -0.022 - reach * 0.5), r * 1.08, r],
-  [vec(x * 1.02, 0.001, -0.022 - reach * 0.5), vec(x * 1.0, 0.015, -0.022 - reach * 0.93), r, r * 0.82],
+/** Two rods, end to end. */
+type Digit = [Rod, Rod];
+const digit = (knuckle: Vec3, middle: Vec3, tip: Vec3, sizes: [number, number, number]): Digit => [
+  [knuckle, middle, sizes[0], sizes[1]], [middle, tip, sizes[1], sizes[2]],
 ];
-/** Relative to the middle of the hand: +x is the thumb's side of a right hand, +y is out of the palm, and −z is where fingers point. */
-const FINGERS = [finger(0.027, 0.064, 0.0088), finger(0.0092, 0.071, 0.0091), finger(-0.0092, 0.067, 0.0088), finger(-0.0265, 0.054, 0.0079)];
-const THUMB: Rod[] = [
-  [vec(0.02, -0.003, 0.022), vec(0.044, 0.006, -0.004), 0.0135, 0.0105],
-  [vec(0.044, 0.006, -0.004), vec(0.05, 0.019, -0.031), 0.0105, 0.0085],
+/** Modelled fanned out and nearly flat, which keeps them apart. `Grip` brings them together. */
+const finger = (x: number, reach: number, r: number): Digit => {
+  const out = (along: number) => x * (0.95 + along * 0.62);
+  return digit(
+    vec(out(0), -0.003, -0.024), vec(out(0.52), 0, -0.024 - reach * 0.52), vec(out(1), 0.006, -0.024 - reach * 0.97),
+    [r * 1.08, r, r * 0.84],
+  );
+};
+/**
+ * The index to the little finger, then the thumb. Relative to the middle of the hand: +x is the thumb's side
+ * of a right hand, +y is out of the palm, and −z is where fingers point.
+ */
+export const DIGITS: Digit[] = [
+  finger(0.0275, 0.066, 0.0088), finger(0.0093, 0.073, 0.0091), finger(-0.0093, 0.069, 0.0088), finger(-0.027, 0.056, 0.0079),
+  digit(vec(0.02, -0.003, 0.022), vec(0.046, 0.004, -0.003), vec(0.059, 0.013, -0.029), [0.0135, 0.0105, 0.0085]),
 ];
+const THUMB = 4;
 const HEEL = vec(0, -0.003, 0.012);
 
-function openHand(x: number, y: number, z: number, wrist: number): number {
+function hand(x: number, y: number, z: number): number {
   let d = egg(x, y + 0.004, z + 0.002, 0.039, 0.0145, 0.04);
-  d = blend(d, rod(x, y, z, HEEL, vec(0, 0, wrist), 0.02, 0.0185), 0.03);
+  d = blend(d, rod(x, y, z, HEEL, vec(0, 0, WRIST_BACK), 0.02, 0.0185), 0.03);
   let fingers = Infinity;
-  for (const [near, far] of FINGERS)
-    fingers = min(fingers, blend(rod(x, y, z, ...near), rod(x, y, z, ...far), 0.006));
+  for (const [near, far] of DIGITS.slice(0, THUMB)) fingers = min(fingers, blend(rod(x, y, z, ...near), rod(x, y, z, ...far), 0.006));
   d = blend(d, fingers, 0.014);
-  return blend(d, blend(rod(x, y, z, ...THUMB[0]), rod(x, y, z, ...THUMB[1]), 0.01), 0.016);
+  const [near, far] = DIGITS[THUMB];
+  return blend(d, blend(rod(x, y, z, ...near), rod(x, y, z, ...far), 0.01), 0.016);
 }
 
-/** Closed around a handle that goes through the middle. */
-function fist(x: number, y: number, z: number, wrist: number): number {
-  let d = egg(x, y + 0.002, z + 0.004, 0.033, 0.03, 0.034);
-  // Knuckles, wrapped round the front.
-  for (const at of [0.021, 0.007, -0.007, -0.021])
-    d = blend(d, hypot(x - at, y - 0.004, z + 0.024) - 0.0125, 0.009);
-  d = blend(d, rod(x, y, z, vec(0.024, 0.008, 0.012), vec(0.026, 0.026, -0.016), 0.012, 0.0095), 0.012);
-  return blend(d, rod(x, y, z, vec(0, 0, 0.008), vec(0, 0, wrist), 0.022, 0.0185), 0.028);
-}
+/** The whole juggler, or only what they see of themselves. */
+export type Part = 'whole' | 'arms';
 
 /** Distance to the surface of the right half of the body. The left half is its mirror image. */
-function distance(shape: HandShape, x: number, y: number, z: number): number {
-  const wrist = WRIST_BACK[shape];
-  const [hx, hy, hz] = [x - WRIST.x, y - WRIST.y, z - WRIST.z + wrist];
-  const hand = shape === 'palm' ? openHand(hx, hy, hz, wrist) : fist(hx, hy, hz, wrist);
+function distance(part: Part, x: number, y: number, z: number): number {
+  const limbs = blend(arm(x, y, z), hand(x - WRIST.x, y - WRIST.y, z - WRIST.z + WRIST_BACK), 0.02);
+  if (part === 'arms') return limbs;
   // Only the shoulder grows out of the body. Further down, arms that come close don't stick to it.
   const joined = 0.004 + 0.056 * smooth(1.24, 1.36, y);
   const body = blend(trunk(x, y, z), rod(x, y, z, YOKE[0], YOKE[1], 0.02, 0.034), 0.055);
-  return blend(body, blend(arm(x, y, z), hand, 0.02), joined);
+  return blend(body, limbs, joined);
+}
+
+/** How much each finger bone moves a point near the hand, as a share of all that moves it. */
+function weighDigits(x: number, y: number, z: number): number[] {
+  const apart = DIGITS.map(([near, far]) => min(rod(x, y, z, ...near), rod(x, y, z, ...far)));
+  const nearest = min(...apart);
+  // Skin between two fingers goes with both.
+  const claims = apart.map((d) => max(0, 1 - (d - nearest) / 0.005));
+  const total = claims.reduce((sum, c) => sum + c, 0);
+  return DIGITS.flatMap(([[knuckle, middle], [, tip]], n) => {
+    const beyond = (from: Vec3, to: Vec3, at: Vec3, soft: number) => {
+      const [dx, dy, dz] = [to.x - from.x, to.y - from.y, to.z - from.z];
+      return smooth(-soft, soft, ((x - at.x) * dx + (y - at.y) * dy + (z - at.z) * dz) / hypot(dx, dy, dz));
+    };
+    const share = (claims[n] / total) * beyond(knuckle, middle, knuckle, n === THUMB ? 0.014 : 0.009);
+    const end = share * beyond(knuckle, tip, middle, 0.008);
+    return [share - end, end];
+  });
 }
 
 /** How much each bone moves a point on the right half. Only a few of them do at once. */
-function weigh(x: number, y: number, z: number): number[] {
+function weigh(part: Part, x: number, y: number, z: number): number[] {
   const upper = rod(x, y, z, SHOULDER, ELBOW, 0.04, 0.0265);
   const fore = rod(x, y, z, ELBOW, WRIST, 0.028, 0.0185);
   const [dx, dy, dz] = [WRIST.x - ELBOW.x, WRIST.y - ELBOW.y, WRIST.z - ELBOW.z];
@@ -168,25 +191,22 @@ function weigh(x: number, y: number, z: number): number[] {
   /** Metres from the elbow, along the forearm. */
   const down = ((x - ELBOW.x) * dx + (y - ELBOW.y) * dy + (z - ELBOW.z) * dz) / length;
 
-  const isArm = smooth(-0.045, 0.05, trunk(x, y, z) - min(upper, fore)) * smooth(1.56, 1.46, y);
+  const isArm = part === 'arms' ? 1 : smooth(-0.045, 0.05, trunk(x, y, z) - min(upper, fore)) * smooth(1.56, 1.46, y);
   const isFore = isArm * smooth(-0.03, 0.03, upper - fore);
   const isHand = isFore * smooth(-0.022, 0.016, down - length);
   const isTwisted = isFore * smooth(0.25, 0.8, down / length) - isHand;
-  return [1 - isArm, isArm - isFore, isFore - isHand - max(0, isTwisted), max(0, isTwisted), isHand];
-}
-
-export interface Sculpture {
-  /** Head and torso, up to where the arms begin. */
-  trunk: BufferGeometry;
-  arms: BufferGeometry;
+  const others = [1 - isArm, isArm - isFore, isFore - isHand - max(0, isTwisted), max(0, isTwisted)];
+  if (isHand < 1) return [...others, isHand];
+  const digits = weighDigits(x - WRIST.x, y - WRIST.y, z - WRIST.z + WRIST_BACK);
+  return [...others, 1 - digits.reduce((sum, d) => sum + d, 0), ...digits];
 }
 
 /**
- * Models a whole body in one piece, by finding the surface of shapes that melt into each other.
+ * Models a body in one piece, by finding the surface of shapes that melt into each other.
  * Every small cell that the surface goes through gets a point, and neighbouring points are joined up.
  */
-export function sculpt(shape: HandShape): Sculpture {
-  const field = (x: number, y: number, z: number) => distance(shape, abs(x), y, z);
+export function sculpt(part: Part): BufferGeometry {
+  const field = (x: number, y: number, z: number) => distance(part, abs(x), y, z);
   const start = { x: -0.36, y: 0.88, z: -0.14 };
   const [nx, ny, nz] = [2 * Math.ceil(0.36 / CELL), Math.ceil(0.9 / CELL), Math.ceil(0.56 / CELL)];
   start.x = (-nx / 2) * CELL;
@@ -252,22 +272,20 @@ export function sculpt(shape: HandShape): Sculpture {
   const count = positions.length / 3;
   const bones = new Uint8Array(count * 4);
   const weights = new Float32Array(count * 4);
-  const inArm = new Uint8Array(count);
   for (let v = 0; v < count; v++) {
     const x = positions[v * 3];
     const side = x < 0 ? -1 : 1;
-    const all = weigh(abs(x), positions[v * 3 + 1], positions[v * 3 + 2]);
-    const most = [0, 1, 2, 3, 4].sort((a, b) => all[b] - all[a]).slice(0, 4);
+    const all = weigh(part, abs(x), positions[v * 3 + 1], positions[v * 3 + 2]);
+    const most = all.map((_, b) => b).sort((a, b) => all[b] - all[a]).slice(0, 4);
     const total = most.reduce((sum, b) => sum + all[b], 0);
     most.forEach((bone, n) => {
-      bones[v * 4 + n] = bone === 0 ? 0 : boneOf(side, (bone - 1) as 0 | 1 | 2 | 3);
+      bones[v * 4 + n] = bone === 0 ? 0 : bone < 5 ? boneOf(side, (bone - 1) as 0 | 1 | 2 | 3) : fingerBoneOf(side, (bone - 5) >> 1, ((bone - 5) & 1) as 0 | 1);
       weights[v * 4 + n] = all[bone] / total;
     });
-    inArm[v] = Number(all[0] < 0.5);
   }
 
   // Wherever an edge between cells crosses the surface, join up the points of the four cells around it.
-  const [trunkIndex, armIndex]: [number[], number[]] = [[], []];
+  const index: number[] = [];
   const steps = [at(1, 0, 0), at(0, 1, 0), at(0, 0, 1)];
   for (let k = 1; k < nz; k++)
     for (let j = 1; j < ny; j++)
@@ -278,30 +296,24 @@ export function sculpt(shape: HandShape): Sculpture {
           if (isIn === values[here + steps[axis]] < 0) continue;
           const [u, v] = [steps[(axis + 1) % 3], steps[(axis + 2) % 3]];
           const [a, b, c, d] = [vertexOf[here - u - v], vertexOf[here - v], vertexOf[here], vertexOf[here - u]];
-          const index = inArm[a] + inArm[b] + inArm[c] + inArm[d] > 1 ? armIndex : trunkIndex;
           if (isIn) index.push(a, b, c, a, c, d);
           else index.push(a, c, b, a, d, c);
         }
       }
 
-  const shared = new BufferGeometry()
+  return new BufferGeometry()
     .setAttribute('position', new BufferAttribute(new Float32Array(positions), 3))
     .setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3))
     .setAttribute('skinIndex', new BufferAttribute(bones, 4))
-    .setAttribute('skinWeight', new BufferAttribute(weights, 4));
-  const part = (index: number[]) => {
-    const geometry = new BufferGeometry();
-    for (const [name, attribute] of Object.entries(shared.attributes)) geometry.setAttribute(name, attribute);
-    return geometry.setIndex(index);
-  };
-  return { trunk: part(trunkIndex), arms: part(armIndex) };
+    .setAttribute('skinWeight', new BufferAttribute(weights, 4))
+    .setIndex(index);
 }
 
-const sculptures = new Map<HandShape, Sculpture>();
+const sculptures = new Map<Part, BufferGeometry>();
 
 /** Shared by every juggler, for the life of the page. */
-export function sculptureOf(shape: HandShape): Sculpture {
-  const known = sculptures.get(shape) ?? sculpt(shape);
-  sculptures.set(shape, known);
+export function sculptureOf(part: Part): BufferGeometry {
+  const known = sculptures.get(part) ?? sculpt(part);
+  sculptures.set(part, known);
   return known;
 }

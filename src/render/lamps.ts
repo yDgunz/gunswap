@@ -50,13 +50,18 @@ export class Lamps {
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${LAMP_UNIFORMS}\nuniform vec3 rim;`)
-        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${LIT_BY_LAMPS}`);
+        .replace('#include <common>', `#include <common>\n${LAMP_UNIFORMS}\n${EXPOSE}\nuniform vec3 rim;`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${LIT_BY_LAMPS}`)
+        .replace('#include <opaque_fragment>', '#include <opaque_fragment>\nif (lampCount > 0) gl_FragColor.rgb = expose(gl_FragColor.rgb);');
     };
     material.customProgramCacheKey = () => 'lamps';
     return material;
   }
 }
+
+/** As on film, however bright a light is, its colour is never cut off. It burns towards white instead. */
+export const EXPOSE = /* glsl */ `
+  vec3 expose(vec3 color) { return 1.0 - exp(-1.6 * color); }`;
 
 export const LAMP_UNIFORMS = /* glsl */ `
   uniform vec3 lampAt[${MAX_LAMPS}];
@@ -75,6 +80,8 @@ const LIT_BY_LAMPS = /* glsl */ `
       float facing = max(0.0, (dot(normal, way) + 0.25) / 1.25);
       float shine = pow(max(0.0, dot(normal, normalize(way + eye))), 38.0);
       totalEmissiveRadiance += lampColor[i] * (0.021 * facing * facing + 0.03 * shine * facing) / (apart + 0.022);
+      // Fingers closed around a light let some of it through.
+      totalEmissiveRadiance += lampColor[i] * 0.45 * exp(-420.0 * apart);
     }
     totalEmissiveRadiance += rim * pow(1.0 - max(0.0, dot(normal, eye)), 3.0);
   }`;

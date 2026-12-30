@@ -89,9 +89,18 @@ const CLEAR = 16;
 const TRIES = 24;
 
 /** Composes an act in which props never touch. Any with the same options can follow one another. */
-export function composeAct(options: RandomOptions = {}, random: () => number = Math.random): Act {
+export function composeAct(options?: RandomOptions, random?: () => number): Act {
+  const steps = composing(options, random);
+  for (;;) {
+    const { done, value } = steps.next();
+    if (done) return value;
+  }
+}
+
+/** The same, a step at a time, for doing it in between other things. */
+export function* composing(options: RandomOptions = {}, random: () => number = Math.random): Generator<undefined, Act, undefined> {
   for (let i = 0; i < 100; i++) {
-    const act = new Composer(options, random).compose();
+    const act = yield* new Composer(options, random).compose();
     if (act) return act;
   }
   throw new PatternError('Couldn’t put a routine together from those choices.');
@@ -147,7 +156,7 @@ class Composer {
     };
   }
 
-  compose(): Act | undefined {
+  *compose(): Generator<undefined, Act | undefined, undefined> {
     const { start, options, random } = this;
     const opening = [beatsOf(String(start)), REST];
     this.landings = landingsOf(opening);
@@ -162,6 +171,7 @@ class Composer {
     const change = 1 + Math.floor(random() * (SCENES - 2));
     let count = start;
     for (let scene = 0; scene < SCENES; scene++) {
+      yield;
       if (scene === visit) {
         if (!this.partner()) return undefined;
         count = Math.max(least, 3);
@@ -174,6 +184,7 @@ class Composer {
       else if (scene === change || (mustBounce && scene === SCENES - 1)) return undefined;
     }
     if (this.captions.length < SCENES) return undefined;
+    yield;
     const finish = (attempt: number) => {
       if (!this.join(landingsOf(opening), attempt)) return false;
       // Hands alternate, so an odd act would begin the next one with the wrong hand.

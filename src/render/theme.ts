@@ -12,7 +12,7 @@ export interface SceneTheme {
   daylight: number;
   /** How bright edges are against the dark. */
   rim: string;
-  /** How much the floor reflects, how brightly props light it up, and how dark shadows on it are. */
+  /** How much the floor reflects the props, how brightly props light it up, and how dark shadows on it are. */
   mirror: number;
   pool: number;
   shadow: number;
@@ -28,7 +28,7 @@ export const SCENE_THEMES: Record<'light' | 'dark' | 'glow', SceneTheme> = {
     surfaceOpacity: 0.55,
     daylight: 1,
     rim: '#000000',
-    mirror: 0.42,
+    mirror: 0,
     pool: 0,
     shadow: 0.13,
   },
@@ -41,7 +41,7 @@ export const SCENE_THEMES: Record<'light' | 'dark' | 'glow', SceneTheme> = {
     surfaceOpacity: 0.55,
     daylight: 1,
     rim: '#101319',
-    mirror: 0.5,
+    mirror: 0,
     pool: 0,
     shadow: 0.3,
   },

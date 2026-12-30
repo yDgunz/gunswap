@@ -1,4 +1,5 @@
 import type { Grip } from './notation';
+import type { PropKind } from './props';
 import type { Frame } from './stance';
 import {
   add, addScaled, Arc, length, lerp, mod, normalize, scale, smoothstep, sub, vec, type Vec3,
@@ -11,6 +12,10 @@ export interface HandPose {
   palm: Vec3;
   /** Rough direction of the fingers. Not necessarily square to the palm. */
   fingers: Vec3;
+  /** How far closed it is: 1 around a prop, 0 at ease, and -1 with its fingers spread, just after a throw. */
+  grip: number;
+  /** What it is shaped to hold: 0 for a ball, and 1 for a handle or a rim. In between while changing from one to the other. */
+  handle: number;
 }
 
 /** A visit as the hand experiences it, in world space and seconds. */
@@ -25,6 +30,8 @@ export interface Carry {
   tossVelocity?: Vec3;
   catchGrip: Grip;
   tossGrip: Grip;
+  /** What is held, if anything is. */
+  kind?: PropKind;
 }
 
 interface Knot {
@@ -48,6 +55,30 @@ const EMPTY_DIP = 0.035;
 const LONG_WAIT = 1.8;
 const SETTLE = 0.6;
 
+/** When a hand has hold of something, and when it next will. */
+interface Hold {
+  start: number;
+  end: number;
+  next: number;
+  caught: boolean;
+  thrown: boolean;
+  /** Whether there is anything to hold at all. */
+  full: boolean;
+  handle: number;
+  nextHandle: number;
+}
+
+const handleOf = (kind?: PropKind): number => (kind === undefined || kind === 'ball' ? 0 : 1);
+
+/** How long it takes to close on a prop, to let go of it, to spread the fingers after it, and to relax. In seconds, at most. */
+const CLOSE = 0.09;
+const OPEN = 0.07;
+const SPREAD = 0.08;
+const RELAX = 0.25;
+/** How far closed a hand is as it lets go, and while it waits for a catch. */
+const RELEASE = 0.05;
+const READY = -0.35;
+
 /**
  * The path of one hand, repeating every `period` seconds.
  *
@@ -58,6 +89,7 @@ const SETTLE = 0.6;
 export class HandTrack {
   private readonly knots: Knot[];
   private readonly turns: Turn[];
+  private readonly holds: Hold[];
 
   constructor(carries: Carry[], private readonly period: number, frame: Frame, side: number) {
     if (carries.length === 0) carries = [idle(period, frame, side)];
@@ -67,6 +99,13 @@ export class HandTrack {
     };
     this.knots = buildKnots(carries, next, period);
     this.turns = buildTurns(carries, next, frame, side);
+    this.holds = carries.map((c, i) => {
+      const after = next(i);
+      return {
+        start: c.start, end: c.end, next: after.start, caught: !!c.catchVelocity, thrown: !!c.tossVelocity, full: !!c.kind,
+        handle: handleOf(c.kind), nextHandle: handleOf(after.kind),
+      };
+    });
   }
 
   sampleInto(out: HandPose, time: number): void {
@@ -79,6 +118,31 @@ export class HandTrack {
     const u = smoothstep(Math.min(1, (t - start) / (end - start)));
     palm.sampleInto(out.palm, u);
     fingers.sampleInto(out.fingers, u);
+    this.gripInto(out, time);
+  }
+
+  /** Closes on each prop as it lands, lets go just before the throw, and springs open after it. */
+  private gripInto(out: HandPose, time: number): void {
+    const { holds } = this;
+    const t = holds[0].start + mod(time - holds[0].start, this.period);
+    let i = holds.length - 1;
+    while (i > 0 && holds[i].start > t) i--;
+    const { start, end, next, caught, thrown, full, handle, nextHandle } = holds[i];
+    const move = (from: number, to: number, begin: number, length: number) =>
+      from + (to - from) * smoothstep(Math.min(1, Math.max(0, (t - begin) / length)));
+    out.handle = handle;
+    if (t < end) {
+      const held = end - start;
+      const closing = Math.min(CLOSE, held * 0.4);
+      const opening = Math.min(OPEN, held * 0.35);
+      out.grip = caught ? move(READY, 1, start, closing) : Number(full);
+      if (thrown) out.grip = move(out.grip, RELEASE, end - opening, opening);
+    } else if (thrown) {
+      const empty = next - end;
+      const spring = Math.min(SPREAD, empty * 0.3);
+      out.grip = t < end + spring ? move(RELEASE, -1, end, spring) : move(-1, READY, end + spring, Math.min(RELAX, empty * 0.65));
+      out.handle = move(handle, nextHandle, end, empty);
+    } else out.grip = Number(full);
   }
 
   positionInto(out: Vec3, time: number): void {

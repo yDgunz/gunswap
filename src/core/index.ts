@@ -10,7 +10,7 @@ export * from './notation';
 export * from './pattern';
 export { PROP_SHAPES, type PropKind } from './props';
 export { randomPattern, type RandomOptions } from './random';
-export { composeAct, labelProps, prelude, type Act, type Caption, type Tableau } from './routine';
+export { composeAct, composing, labelProps, prelude, type Act, type Caption, type Tableau } from './routine';
 export * from './schedule';
 export * from './search';
 export { composeSong, noteName, noteNumber, noteOf, readPart, type Song } from './song';
