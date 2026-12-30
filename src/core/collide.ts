@@ -15,6 +15,7 @@ export function countCollisions(pattern: Pattern, samplesPerBeat = 12): number {
       for (let j = i + 1; j < props.length; j++) {
         const reach = PROP_SHAPES[props[i].kind].radius + PROP_SHAPES[props[j].kind].radius;
         const pair = i * props.length + j;
+        if (poses[i].presence < 1 || poses[j].presence < 1) continue;
         if (distance(poses[i].position, poses[j].position) >= reach) touching.delete(pair);
         else if (!touching.has(pair)) {
           touching.add(pair);

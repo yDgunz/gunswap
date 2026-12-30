@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createHandPose, createPropPose, DEFAULT_SPEC, joinTricks, Pattern, randomRoutine, SURFACE_PRESETS, swapLandings, timedThrows,
+  createHandPose, createPropPose, DEFAULT_SPEC, Pattern, SURFACE_PRESETS, swapLandings, timedThrows,
 } from '../src/core';
 import { distance } from '../src/core/vec3';
 import { EXAMPLES } from '../src/library/examples';
@@ -13,10 +13,6 @@ const swap = (siteswap: string, first: number, second: number) => {
   const throws = timedThrows(p, 0, 20);
   return swapLandings(p, throws.find((t) => t.beat === first)!, throws.find((t) => t.beat === second)!);
 };
-
-function seeded(seed: number): () => number {
-  return () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-}
 
 describe('timedThrows', () => {
   it.each(['3', '531', '504', '(6x,4)*', '[54]24', '<3P3|3P3>', '97531'])('agrees with the motion of %s', (siteswap) => {
@@ -74,26 +70,4 @@ describe('swapLandings', () => {
     }
     expect(swaps).toBeGreaterThan(500);
   });
-});
-
-describe('routines', () => {
-  it('joins tricks by way of their states', () => {
-    const { siteswap } = joinTricks([['3'], ['51']], 3);
-    // Up into the shower with a 4, and out again with a 2.
-    expect(siteswap).toBe('333333333 4 5151515151 2');
-  });
-
-  const styles = ['ball', 'bounce', 'club', 'ring'] as const;
-  it.each(styles.flatMap((style) => [3, 4, 5, 6, 7, 8].map((props) => [props, style] as const)))(
-    'performs with %i: %s',
-    (props, style) => {
-      const random = seeded(props);
-      for (let i = 0; i < 3; i++) {
-        const spec = randomRoutine({ style, props }, random);
-        expect(new Pattern(spec).props).toHaveLength(props);
-        expect(spec.siteswap.split(' ').length).toBeGreaterThanOrEqual(5);
-        expect(spec.siteswap.includes('B')).toBe(style === 'bounce');
-      }
-    },
-  );
 });

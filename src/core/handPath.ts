@@ -15,17 +15,18 @@ export interface HandPath {
 /**
  * Parses hand paths such as `(30)(10).(10)(30)`, written in centimetres.
  * Paths separated by `.` are used by successive throws, waypoints after `e` are
- * for the empty hand, and `|` separates jugglers. Returns one list per juggler.
+ * for the empty hand, `*4` uses a path four times, and `|` separates jugglers. Returns one list per juggler.
  */
 export function parseHandPaths(text: string): HandPath[][] {
   return text.split('|').map((juggler) =>
-    splitPaths(juggler).map((path) => {
+    splitPaths(juggler).flatMap((text) => {
+      const [, path, times = '1'] = /^(.*?)(?:\*(\d{1,3}))?$/.exec(text)!;
       const [carry, empty = '', ...extra] = path.split('e');
       if (extra.length) throw new PatternError('A hand path can only have one “e”');
       const result = { carry: parsePoints(carry), empty: parsePoints(empty) };
       if (result.carry.length === 0)
         throw new PatternError('A hand path looks like (30)(10), from catch to throw in cm');
-      return result;
+      return new Array<HandPath>(Number(times)).fill(result);
     }),
   );
 }

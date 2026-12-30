@@ -16,6 +16,8 @@ export interface Visit {
 /** One prop leaving a visit and landing in another. */
 export interface Toss {
   spec: Throw;
+  /** Beats until the same prop is next caught. The throw's value, unless the prop goes away in between. */
+  beats: number;
   from: Visit;
   /** Position among the props thrown together from this hand. */
   slot: number;
@@ -47,15 +49,17 @@ export function buildSchedule(notation: Notation, paths: HandPath[][], startingS
   const key = (juggler: number, side: Side, beat: number) => `${juggler} ${side} ${beat}`;
   const visitAt = new Map(visits.list.map((v) => [key(v.juggler, v.side, v.beat), v]));
 
+  checkComingAndGoing(visits.list);
   const arrivals = new Map<Visit, Toss[]>();
   for (const visit of visits.list) {
     for (const toss of visit.tosses) {
       const { spec } = toss;
+      if (spec.leaves) continue;
       const juggler = targetOf(spec, visit.juggler, notation.jugglers.length);
       const side = spec.crossing ? opposite(visit.side) : visit.side;
       const target = visitAt.get(key(juggler, side, mod(visit.beat + spec.value, visits.period)));
       const landed = target ? (arrivals.get(target) ?? []) : [];
-      if (!target || landed.length === target.tosses.length) throw collision(spec, visit, notation);
+      if (!target || landed.length === expected(target).length) throw collision(spec, visit, notation);
       landed.push(toss);
       arrivals.set(target, landed);
     }
@@ -63,10 +67,12 @@ export function buildSchedule(notation: Notation, paths: HandPath[][], startingS
   // With no toss left over and no hand overfull, a hand can still be left waiting.
   for (const visit of visits.list) {
     const landed = arrivals.get(visit) ?? [];
-    if (landed.length < visit.tosses.length)
+    const due = expected(visit);
+    if (landed.length < due.length)
       throw new PatternError('Not a valid siteswap: a hand has nothing to throw', visit.tosses[0].spec.at);
-    landed.forEach((toss, i) => (toss.next = visit.tosses[i]));
+    landed.forEach((toss, i) => (toss.next = due[i]));
   }
+  recycle(visits.list, visits.period);
 
   const orbits = traceOrbits(visits.list, visits.period);
   return {
@@ -75,6 +81,48 @@ export function buildSchedule(notation: Notation, paths: HandPath[][], startingS
     orbits,
     propCount: orbits.reduce((n, o) => n + o.props, 0),
   };
+}
+
+/** The tosses of props that have to land in a visit first. The rest come from outside. */
+const expected = (visit: Visit): Toss[] => visit.tosses.filter((t) => !t.spec.enters);
+
+/** Beats that a prop has to stay away for, so that it can't be on its way out and in at once. */
+const MIN_AWAY = 10;
+
+function checkComingAndGoing(visits: Visit[]): void {
+  const tosses = visits.flatMap((v) => v.tosses);
+  const leaving = tosses.filter((t) => t.spec.leaves);
+  const entering = tosses.filter((t) => t.spec.enters);
+  if (leaving.length !== entering.length)
+    throw new PatternError(
+      `The number of props that leave (O) and enter (I) have to match, but there are ${leaving.length} and ${entering.length}`,
+      (leaving[0] ?? entering[0]).spec.at,
+    );
+}
+
+/**
+ * Props that leave come back as the ones that enter. Nobody can tell, since they are out of
+ * sight in between, and it keeps every prop on a closed loop like any other.
+ */
+function recycle(visits: Visit[], period: number): void {
+  const tosses = visits.flatMap((v) => v.tosses);
+  const leaving = tosses.filter((t) => t.spec.leaves);
+  const entering = tosses.filter((t) => t.spec.enters);
+  const count = leaving.length;
+  if (count === 0) return;
+  // First to leave is first to come back, after sitting out as few entrances as possible.
+  for (let skip = -count; ; skip++) {
+    const beats = leaving.map((toss, i) => {
+      const n = i + skip;
+      return entering[mod(n, count)].from.beat + Math.floor(n / count) * period - toss.from.beat;
+    });
+    if (beats.some((b) => b < MIN_AWAY)) continue;
+    leaving.forEach((toss, i) => {
+      toss.next = entering[mod(i + skip, count)];
+      toss.beats = beats[i];
+    });
+    return;
+  }
 }
 
 function layOutVisits(notation: Notation, paths: HandPath[][], startingSide: Side) {
@@ -103,7 +151,7 @@ function layOutVisits(notation: Notation, paths: HandPath[][], startingSide: Sid
         const visit: Visit = { juggler, side, beat, path: cycle[dealt++ % cycle.length], tosses: [] };
         visit.tosses = hand.throws
           .filter((t) => t.value > 0)
-          .map((spec, slot) => ({ spec, from: visit, slot, next: undefined! }));
+          .map((spec, slot) => ({ spec, beats: spec.value, from: visit, slot, next: undefined! }));
         list.push(visit);
       }
     }
@@ -122,7 +170,7 @@ function traceOrbits(visits: Visit[], period: number): Schedule['orbits'] {
     for (let toss = first; !seen.has(toss); toss = toss.next) {
       seen.add(toss);
       tosses.push(toss);
-      beats += toss.spec.value;
+      beats += toss.beats;
     }
     orbits.push({ tosses, props: beats / period });
   }

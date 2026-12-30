@@ -44,6 +44,9 @@ interface Turn {
 const MAX_FOLLOW = 0.42;
 /** How far a hand sinks below the straight line to its next catch. */
 const EMPTY_DIP = 0.035;
+/** With longer than this until its next catch, a hand comes to rest, after and until `SETTLE`. In seconds. */
+const LONG_WAIT = 1.8;
+const SETTLE = 0.6;
 
 /**
  * The path of one hand, repeating every `period` seconds.
@@ -118,6 +121,14 @@ function buildKnots(carries: Carry[], next: (i: number) => Carry, period: number
     });
 
     const after = next(i);
+    if (after.start - c.end > LONG_WAIT && !c.empty.length) {
+      const rest = (position: Vec3) => addScaled(position, vec(0, 1, 0), -EMPTY_DIP * 2);
+      points.push(
+        { time: c.end + SETTLE, position: rest(carry[carry.length - 1]), velocity: vec() },
+        { time: after.start - SETTLE, position: rest(after.carry[0]), velocity: vec() },
+      );
+      return;
+    }
     const middle = addScaled(lerp(carry[carry.length - 1], after.carry[0], 0.5), vec(0, 1, 0), -EMPTY_DIP);
     const empty = c.empty.length ? c.empty : [middle];
     empty.forEach((position, k) => {

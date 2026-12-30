@@ -31,7 +31,7 @@ export function timedThrows(pattern: Pattern, start: number, end: number): Timed
     // The props in an orbit follow one another, each a whole period ahead of the last.
     for (let i = 0; i < props; i++, prop++) {
       let along = tosses[0].from.beat - i * schedule.period;
-      for (const { spec, from, next } of tosses) {
+      for (const { spec, beats, from, next } of tosses) {
         const thrower = prop;
         repeat(along, props * schedule.period, (beat) =>
           result.push({
@@ -40,10 +40,10 @@ export function timedThrows(pattern: Pattern, start: number, end: number): Timed
             juggler: from.juggler,
             side: from.side,
             beat,
-            to: { juggler: next.from.juggler, side: next.from.side, beat: beat + spec.value },
+            to: { juggler: next.from.juggler, side: next.from.side, beat: beat + beats },
           }),
         );
-        along += spec.value;
+        along += beats;
       }
     }
   }
@@ -70,6 +70,8 @@ const HIGHEST = 24;
  * Throws that end up lower than `bounceFrom` stop bouncing, as there is no time for it.
  */
 export function swapLandings(pattern: Pattern, a: TimedThrow, b: TimedThrow, bounceFrom = 4): string | undefined {
+  // Props on their way out don't land anywhere.
+  if (a.spec.leaves || b.spec.leaves) return undefined;
   const swapped = [
     { from: a, to: b.to },
     { from: b, to: a.to },
@@ -77,6 +79,7 @@ export function swapLandings(pattern: Pattern, a: TimedThrow, b: TimedThrow, bou
   for (const { from, to } of swapped) {
     const value = to.beat - from.beat;
     if (value < 0 || value > HIGHEST) return undefined;
+    if (value === 0 && from.spec.enters) return undefined;
     if (value === 0 && (to.juggler !== from.juggler || to.side !== from.side)) return undefined;
   }
   const written = tellApart(pattern, a, b);
@@ -131,8 +134,8 @@ function rewrite(text: string, from: Moment, to: Moment, jugglers: number, bounc
   const value = to.beat - from.beat;
   if (value === 0) return '0';
   const crossing = from.side !== to.side;
-  const extras = (text.slice(1).match(/x|A|[Pp]\d?|[BSDCT](?:\{[^}]*\})?/g) ?? []).filter(
-    (m) => /^[SDCT]/.test(m) || (m[0] === 'B' && value >= bounceFrom) || (m === 'A' && value === 2),
+  const extras = (text.slice(1).match(/x|A|[Pp]\d?|[BSDCT](?:\{[^}]*\})?|I/g) ?? []).filter(
+    (m) => /^[SDCTI]/.test(m) || (m[0] === 'B' && value >= bounceFrom) || (m === 'A' && value === 2),
   );
   const pass = to.juggler === from.juggler ? '' : jugglers > 2 ? `P${to.juggler + 1}` : 'P';
   // An odd throw crosses unless told otherwise.

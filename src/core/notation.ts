@@ -14,6 +14,8 @@ import { PatternError } from './errors';
  *             | 'P'                     pass, when there are two jugglers
  *             | 'P' digit               pass to a numbered juggler, when there are more
  *             | 'B' ('{' style? count? surfaces? style? '}')?   bounce
+ *             | 'O'                     out: thrown up and away, for good
+ *             | 'I'                     in: the prop thrown here drops in from above
  *             | 'S{' spins (',' x ',' y ',' z)? '}'
  *             | 'D{' dwell ratio '}'
  *             | ('C' | 'T') '{' ('C' | 'P')? '}'                claw or penguin catch / toss
@@ -50,6 +52,9 @@ export interface Throw {
   dwell?: number;
   toss: Grip;
   catch: Grip;
+  /** The prop leaves the pattern, or has only just joined it. */
+  leaves: boolean;
+  enters: boolean;
   /** Character range in the source. */
   at: number;
   end: number;
@@ -178,6 +183,8 @@ class Parser {
       held: false,
       toss: 'standard',
       catch: 'standard',
+      leaves: false,
+      enters: false,
       at,
       end: at + 1,
     };
@@ -190,6 +197,8 @@ class Parser {
         if (target === '0') throw new PatternError('Jugglers are numbered from 1', this.pos - 1);
         result.pass = target ? Number(target) - 1 : 'other';
       } else if (this.accept('B')) result.bounce = this.bounce();
+      else if (this.accept('O')) result.leaves = true;
+      else if (this.accept('I')) result.enters = true;
       else if (this.accept('S')) result.spin = this.spin();
       else if (this.accept('D')) result.dwell = this.dwell();
       else if (this.accept('C')) result.catch = this.grip();
@@ -197,8 +206,10 @@ class Parser {
       else break;
     }
     result.end = this.pos;
+    if (value === 0 && (result.leaves || result.enters))
+      throw new PatternError('An empty hand can’t bring a prop in or send one out', at);
     result.held =
-      value === 2 && !result.crossing && !active && result.pass === undefined && !result.bounce;
+      value === 2 && !result.crossing && !active && result.pass === undefined && !result.bounce && !result.leaves;
     return result;
   }
 

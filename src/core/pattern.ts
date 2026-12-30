@@ -1,7 +1,7 @@
 import { PatternError } from './errors';
 import { BODY } from './body';
 import { solveBounce } from './bounce';
-import { Flight } from './flight';
+import { Flight, GRAVITY } from './flight';
 import { parseHandPaths } from './handPath';
 import { HandTrack, type Carry, type HandPose } from './handTrack';
 import { parseSiteswap, type Notation, type Side } from './notation';
@@ -50,9 +50,11 @@ export interface PropPose {
   position: Vec3;
   /** Unit vector along the prop's axis of symmetry. */
   axis: Vec3;
+  /** 1 while in play, fading to 0 as the prop leaves. */
+  presence: number;
 }
 
-export const createPropPose = (): PropPose => ({ position: vec(), axis: vec(0, 1, 0) });
+export const createPropPose = (): PropPose => ({ position: vec(), axis: vec(0, 1, 0), presence: 1 });
 export const createHandPose = (): HandPose => ({
   position: vec(),
   palm: vec(0, 1, 0),
@@ -64,6 +66,13 @@ const MIN_FLIGHT = 0.3;
 const MIN_EMPTY = 0.25;
 /** Gap between props thrown together, as a multiple of their radius. */
 const MULTIPLEX_GAP = 2.1;
+
+/** How far above the hands props go when they leave, and come from when they enter, in metres. */
+const SKY = 2.7;
+/** A long pattern, that changes as it goes along, has at least this many beats. */
+const ROUTINE = 40;
+/** A juggler with nothing to do for this many seconds leaves, if there are others. */
+const LONG_ABSENCE = 7;
 
 /** One leg of a prop's journey, in seconds from the start of the first beat. */
 interface Segment {
@@ -99,6 +108,9 @@ export class Pattern {
   /** Which orbit each prop follows, and how many seconds ahead of its start it is. */
   private readonly tracks: { orbit: Orbit; lead: number }[] = [];
   private readonly hands: Record<Side, HandTrack>[];
+  /** When each juggler is away, and when nothing is bouncing. In seconds. */
+  private readonly absences: Span[][];
+  private readonly bounces: Span[];
 
   constructor(readonly spec: PatternSpec) {
     validate(spec);
@@ -129,10 +141,61 @@ export class Pattern {
         this.tracks.push({ orbit, lead: k * this.period });
       }
     });
+
+    const { beat } = spec;
+    this.absences = this.frames.map((_, j) => {
+      const visits = schedule.visits.filter((v) => v.juggler === j);
+      return this.frames.length === 1
+        ? []
+        : visits
+            .map((v, i): Span => {
+              const next = visits[i + 1]?.beat ?? visits[0].beat + schedule.period;
+              return { start: (v.beat + 1) * beat, end: next * beat };
+            })
+            .filter((gap) => gap.end - gap.start > LONG_ABSENCE);
+    });
+    this.bounces = schedule.visits.flatMap((v) =>
+      v.tosses
+        .filter((t) => t.spec.bounce)
+        .map((t) => ({ start: v.beat * beat, end: (v.beat + t.beats) * beat })),
+    );
   }
 
   get jugglerCount(): number {
     return this.frames.length;
+  }
+
+  /** Whether it is a string of different tricks, instead of one that repeats. */
+  get isRoutine(): boolean {
+    return this.notation.length >= ROUTINE;
+  }
+
+  /** Seconds worth playing before it is all the same again. In a routine, never mind which prop is which. */
+  get span(): number {
+    return this.isRoutine ? this.period : this.loop;
+  }
+
+  /** Whether a juggler is there: 1 if so, 0 if not, and in between as they come and go. */
+  jugglerPresence(juggler: number, time: number): number {
+    for (const { start, end } of this.absences[juggler]) {
+      const into = mod(time - start, this.period);
+      const left = end - start - into;
+      if (left > 0) return clamp(Math.max(1 - (into - 0.8) / 1.6, 1 - (left - 0.7) / 1.6), 0, 1);
+    }
+    return 1;
+  }
+
+  /** How much the surfaces matter: 1 while anything is bouncing, fading out before and after. */
+  bouncing(time: number): number {
+    if (!this.isRoutine) return 1;
+    let level = 0;
+    for (const { start, end } of this.bounces) {
+      const into = mod(time - start, this.period);
+      const after = into - (end - start);
+      if (after <= 0) return 1;
+      level = Math.max(level, 1 - after, 1 - (this.period - into));
+    }
+    return level;
   }
 
   sampleProp(out: PropPose, prop: number, time: number): void {
@@ -158,6 +221,11 @@ export class Pattern {
   }
 }
 
+interface Span {
+  start: number;
+  end: number;
+}
+
 function sampleOrbit(out: PropPose, { start, duration, segments }: Orbit, time: number): void {
   const t = start + mod(time - start, duration);
   let lo = 0;
@@ -167,6 +235,7 @@ function sampleOrbit(out: PropPose, { start, duration, segments }: Orbit, time: 
     if (segments[mid].start <= t) lo = mid;
     else hi = mid - 1;
   }
+  out.presence = 1;
   segments[lo].sampleInto(out, t);
 }
 
@@ -185,6 +254,8 @@ interface Leg {
   /** Spin rate in the thrower's and the catcher's hand, in radians per second. */
   tossRate: number;
   catchRate: number;
+  /** For a prop that goes away: how it comes back. */
+  back?: Leg;
 }
 
 /** Turns a schedule into motion: first flights, then the hands that serve them, then prop orbits. */
@@ -224,6 +295,7 @@ class Compiler {
   }
 
   private legOf(toss: Toss): Leg {
+    if (toss.spec.leaves) return this.awayAndBack(toss);
     const { spec, from, next } = toss;
     const to = next.from;
     const kind = this.kindOf.get(toss)!;
@@ -256,6 +328,38 @@ class Compiler {
     };
   }
 
+  /** Up out of sight, and later down again into another hand. Both take as long as falling does. */
+  private awayAndBack(toss: Toss): Leg {
+    const { from, next } = toss;
+    const shape = PROP_SHAPES[this.kindOf.get(toss)!];
+    const duration = Math.min(Math.sqrt((2 * SKY) / GRAVITY), toss.beats * this.spec.beat * 0.4);
+    const half = (visit: Visit, hand: Vec3, angle: number, up: boolean): Leg => {
+      const right = this.right(visit);
+      const grip = this.gripDirection(visit, angle);
+      const near = addScaled(hand, grip, shape.grip);
+      const far = add(near, addScaled(vec(0, SKY, 0), right, signOf(visit.side) * 0.25));
+      const spin = this.kindOf.get(toss) === 'club' ? new Spin(grip, grip, right, 1) : undefined;
+      const rate = spin?.rate(duration, right) ?? 0;
+      return {
+        flight: up ? Flight.direct(near, far, duration) : Flight.direct(far, near, duration),
+        axis: spin ?? ringTurn(right, right),
+        tossRate: rate,
+        catchRate: rate,
+      };
+    };
+    const to = next.from;
+    return {
+      ...half(from, this.inHand(toss, this.world(from, from.path.carry.at(-1)!)), shape.thrown, true),
+      back: half(to, this.inHand(next, this.world(to, to.path.carry[0])), shape.caught, false),
+    };
+  }
+
+  /** The part of a toss that ends in a hand. */
+  private arrival(toss: Toss): Leg {
+    const leg = this.legs.get(toss)!;
+    return leg.back ?? leg;
+  }
+
   private bounceFlight(toss: Toss, from: Vec3, to: Vec3, duration: number): Flight {
     try {
       return solveBounce({
@@ -284,7 +388,7 @@ class Compiler {
         end: (visit.beat + this.dwells.get(visit)!) * beat,
         carry: visit.path.carry.map((p) => this.world(visit, p)),
         empty: visit.path.empty.map((p) => this.world(visit, p)),
-        catchVelocity: average(caught.map((t) => this.legs.get(t)!.flight.catchVelocity)),
+        catchVelocity: average(caught.map((t) => this.arrival(t).flight.catchVelocity)),
         tossVelocity: average(thrown.map((t) => this.legs.get(t)!.flight.tossVelocity)),
         catchGrip: caught[0]?.spec.catch ?? 'standard',
         tossGrip: thrown[0]?.spec.toss ?? 'standard',
@@ -301,20 +405,13 @@ class Compiler {
     let at = start;
     for (const toss of tosses) {
       const { from, spec } = toss;
-      const released = at + (spec.held ? spec.value : this.dwells.get(from)!);
-      const caught = at + spec.value;
+      const released = at + (spec.held ? toss.beats : this.dwells.get(from)!);
+      const caught = at + toss.beats;
       segments.push(this.carrySegment(toss, at * beat, released * beat, hands[from.juggler][from.side]));
       if (!spec.held) {
         const leg = this.legs.get(toss)!;
-        segments.push({
-          start: released * beat,
-          end: caught * beat,
-          sampleInto(out, time) {
-            const t = time - this.start;
-            leg.flight.positionInto(out.position, t);
-            leg.axis.sampleInto(out.axis, t / leg.flight.duration);
-          },
-        });
+        if (leg.back) segments.push(...awaySegments(leg, leg.back, released * beat, caught * beat));
+        else segments.push(flightSegment(leg, released * beat));
       }
       at = caught;
     }
@@ -333,7 +430,7 @@ class Compiler {
     const span = end - start;
     // Give with the spin of the catch and wind up for the throw, within what a wrist can do.
     const wrist = (rate: number) => clamp(rate * span, -1.6, 1.6);
-    const rollIn = wasHeld ? 0 : wrist(this.legs.get(before)!.catchRate);
+    const rollIn = wasHeld ? 0 : wrist(this.arrival(before).catchRate);
     const rollOut = spec.held ? 0 : wrist(this.legs.get(toss)!.tossRate);
 
     const side = signOf(from.side);
@@ -406,6 +503,46 @@ class Compiler {
     gripDirectionInto(direction, angle, signOf(visit.side));
     return this.frames[visit.juggler].direction(normalize(direction));
   }
+}
+
+const flightSegment = (leg: Leg, start: number): Segment => ({
+  start,
+  end: start + leg.flight.duration,
+  sampleInto(out, time) {
+    const t = time - start;
+    leg.flight.positionInto(out.position, t);
+    leg.axis.sampleInto(out.axis, t / leg.flight.duration);
+  },
+});
+
+/** Fades out on the way up, waits out of sight, and fades in on the way down. */
+function awaySegments(out: Leg, back: Leg, start: number, end: number): Segment[] {
+  const fade = (leg: Leg, from: number, rising: boolean): Segment => {
+    const flight = flightSegment(leg, from);
+    return {
+      ...flight,
+      sampleInto(pose, time) {
+        flight.sampleInto(pose, time);
+        const u = (time - from) / leg.flight.duration;
+        pose.presence = smoothstep(clamp((rising ? 1 - u : u) / 0.45, 0, 1));
+      },
+    };
+  };
+  const [gone, returning] = [start + out.flight.duration, end - back.flight.duration];
+  const [a, b] = [vec(), vec()];
+  out.flight.positionInto(a, out.flight.duration);
+  back.flight.positionInto(b, 0);
+  const hidden: Segment = {
+    start: gone,
+    end: returning,
+    sampleInto(pose, time) {
+      const u = (time - gone) / (returning - gone);
+      setInto(pose.position, a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.z + (b.z - a.z) * u);
+      setInto(pose.axis, 0, 1, 0);
+      pose.presence = 0;
+    },
+  };
+  return [fade(out, start, true), hidden, fade(back, returning, false)];
 }
 
 function average(vectors: Vec3[]): Vec3 | undefined {
