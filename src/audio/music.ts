@@ -1,21 +1,18 @@
-import type { Pattern } from '../core';
+import { noteOf, type Pattern } from '../core';
 
 /** Schedule this far ahead, in real seconds, so that notes are on time whatever the frame rate. */
 const AHEAD = 0.12;
 /** A jump in time bigger than this means someone has moved the scrubber. */
 const JUMP = 0.3;
 
-/** Major pentatonic, where nothing clashes. */
-const SCALE = [0, 2, 4, 7, 9];
-const LOWEST = 261.6; // C4
-const pitch = (step: number): number => LOWEST * 2 ** (Math.floor(step / SCALE.length) + SCALE[step % SCALE.length] / 12);
+/** The frequency of a MIDI note. */
+const pitch = (note: number): number => 440 * 2 ** ((note - 69) / 12);
 
 /** A ball that hits a surface this fast, in metres per second, is as loud as they get. */
-const LOUDEST = 6;
+const LOUDEST = 7;
 
 /**
- * Plays a pattern off its surfaces: every bounce is a note. Each ball has a note of its own, so the
- * tune is the order that they land in. Other surfaces sound an octave or two higher than the first.
+ * Plays a pattern off its surfaces. Each surface has its own note, and the harder it is hit, the louder.
  */
 export class Music {
   private readonly context = new AudioContext();
@@ -35,8 +32,8 @@ export class Music {
     this.output = dry;
   }
 
-  /** Call on every frame. `labels` are what the balls are known by, if not their numbers. */
-  follow(pattern: Pattern, time: number, speed: number, playing: boolean, labels?: number[]): void {
+  /** Call on every frame. */
+  follow(pattern: Pattern, time: number, speed: number, playing: boolean): void {
     if (!playing || time < this.last || time - this.last > JUMP * speed) this.done = time;
     this.last = time;
     if (!playing) return;
@@ -44,9 +41,9 @@ export class Music {
     const until = time + AHEAD * speed;
     if (until <= this.done) return;
     for (const bounce of pattern.bouncesBetween(this.done, until)) {
+      // From the front, the juggler's right is on the left.
       const at = this.context.currentTime + (bounce.time - time) / speed;
-      const step = (labels?.[bounce.prop] ?? bounce.prop) + SCALE.length * Math.min(2, bounce.surface);
-      this.play(pitch(step), Math.min(1, bounce.speed / LOUDEST), Math.max(-0.8, Math.min(0.8, bounce.position.x)), at);
+      this.play(pitch(noteOf(pattern.surfaces, bounce.surface)), Math.min(1, bounce.speed / LOUDEST), Math.max(-0.8, Math.min(0.8, -bounce.position.x / 2)), at);
     }
     this.done = until;
   }
@@ -61,7 +58,7 @@ export class Music {
     const start = Math.max(at, context.currentTime);
     const panner = new StereoPannerNode(context, { pan });
     panner.connect(this.output);
-    const loudness = 0.12 + 0.36 * strength;
+    const loudness = 0.03 + 0.5 * strength ** 2;
     const partials = [
       { ratio: 1, gain: loudness, length: 1.1 },
       { ratio: 3.93, gain: loudness * 0.28, length: 0.12 },

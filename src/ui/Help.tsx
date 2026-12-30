@@ -1,3 +1,5 @@
+import { Section } from './controls';
+
 const ROWS: [string, string][] = [
   ['531', 'Throws, one per beat. a is 10, b is 11 and so on.'],
   ['[54]24', 'Throws in brackets leave the hand together.'],
@@ -8,7 +10,7 @@ const ROWS: [string, string][] = [
   ['<3P2|3P3|3P1>', 'With more jugglers, say who the pass is to.'],
   ['5B', 'Bounce off surface 0, by the gentlest throw that fits.'],
   ['5B{HL}', 'L lift, F force, HL hyperlift or HF hyperforce.'],
-  ['7B{201}', '2 bounces: surface 0, then surface 1.'],
+  ['7B{201}', '2 bounces: surface 0, then surface 1. After 9 come a to z.'],
   ['5O', 'Thrown up and out of the pattern.'],
   ['4I', 'A new prop drops in, and is thrown as a 4. As many have to come in as go out.'],
   ['3S{2}', 'Turns in the air, for clubs.'],
@@ -30,36 +32,30 @@ const KEYS: [string, string][] = [
   ['← →', 'Go back or forward one beat.'],
   ['E', 'Endless routine.'],
   ['R', 'Random pattern.'],
-  ['M', 'Open or close the menu.'],
+  ['M', 'Open or close the menu. Escape closes it too.'],
   ['D', 'Throw diagram.'],
   ['L', 'Light painting.'],
   ['S', 'Sound of bounces.'],
   ['F', 'Full screen.'],
 ];
 
-export function Shortcuts() {
+/** What to press and what to type. */
+export function Help() {
   return (
-    <details className="notation">
-      <summary>Keyboard shortcuts</summary>
-      <Table rows={KEYS} />
-    </details>
+    <>
+      <Section title="Keyboard shortcuts"><Table rows={KEYS} brief /></Section>
+      <Section title="Siteswaps">
+        <p className="note">Each number is a throw. The higher the number, the longer until that prop is thrown again.</p>
+        <Table rows={ROWS} />
+      </Section>
+      <Section title="Hand paths"><Table rows={PATHS} /></Section>
+    </>
   );
 }
 
-export function Notation() {
-  return (
-    <details className="notation">
-      <summary>Notation</summary>
-      <h3>Siteswaps</h3>
-      <Table rows={ROWS} />
-      <h3>Hand paths</h3>
-      <Table rows={PATHS} />
-    </details>
-  );
-}
-
-const Table = ({ rows }: { rows: [string, string][] }) => (
-  <dl>
+/** Brief entries have their meanings beside them, and the rest have them underneath. */
+const Table = ({ rows, brief }: { rows: [string, string][]; brief?: boolean }) => (
+  <dl className={brief ? 'help brief' : 'help'}>
     {rows.map(([code, meaning]) => (
       <div key={code}>
         <dt>{code}</dt>

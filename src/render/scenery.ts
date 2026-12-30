@@ -1,9 +1,10 @@
 import {
   BufferGeometry, Color, Float32BufferAttribute, Group, Line, LineLoop, Matrix4, Mesh, PlaneGeometry, Vector3,
-  type LineBasicMaterial,
+  type LineBasicMaterial, type MeshStandardMaterial,
 } from 'three';
-import { createPropPose, type Pattern, type Surface } from '../core';
+import { createPropPose, type Bounce, type Pattern } from '../core';
 import type { Materials } from './materials';
+import { noteColor } from './theme';
 
 const SAMPLES_PER_SECOND = 90;
 
@@ -34,12 +35,24 @@ export class PathLines extends Group {
   }
 }
 
-/** The squares that props bounce off. */
+/** How visible a panel with a note is at rest, and how fast its light dies away after a hit, in seconds. */
+const PANEL_OPACITY = 0.5;
+const PANEL_GLOW = 0.12;
+const FADE = 0.22;
+/** A hit this fast, in metres per second, lights a panel up fully. */
+const BRIGHTEST = 6;
+
+/** The squares that props bounce off. Those with a note have its colour, and light up when they are hit. */
 export class SurfaceMeshes extends Group {
-  constructor(surfaces: Surface[], private readonly materials: Materials) {
+  private readonly panels: { material: MeshStandardMaterial; hits: Bounce[] }[] = [];
+
+  constructor(private readonly pattern: Pattern, private readonly materials: Materials) {
     super();
-    for (const { center, right, up, normal, size } of surfaces) {
-      const square = new Mesh(new PlaneGeometry(size * 2, size * 2), materials.surface);
+    const bounces = pattern.bouncesBetween(0, pattern.period);
+    for (const [i, { center, right, up, normal, size, note }] of pattern.surfaces.entries()) {
+      const panel = note === undefined ? undefined : materials.panel(i, noteColor(note));
+      if (panel) this.panels.push({ material: panel, hits: bounces.filter((b) => b.surface === i) });
+      const square = new Mesh(new PlaneGeometry(size * 2, size * 2), panel ?? materials.surface);
       square.receiveShadow = true;
       const s = size;
       const edge = new Line(
@@ -59,10 +72,21 @@ export class SurfaceMeshes extends Group {
     }
   }
 
-  /** Fades them out while there is nothing to bounce on them. */
-  setPresence(presence: number): void {
+  /** Fades them out while there is nothing to bounce on them, and lights up those that have just been hit. */
+  update(time: number): void {
+    const { period } = this.pattern;
+    const presence = this.pattern.bouncing(time);
     this.visible = presence > 0;
     this.materials.fadeSurfaces(presence);
+    for (const { material, hits } of this.panels) {
+      let light = 0;
+      for (const hit of hits) {
+        const since = (((time - hit.time) % period) + period) % period;
+        light = Math.max(light, Math.min(1, hit.speed / BRIGHTEST) * Math.exp(-since / FADE));
+      }
+      material.emissiveIntensity = PANEL_GLOW + light;
+      material.opacity = presence * (PANEL_OPACITY + (1 - PANEL_OPACITY) * light);
+    }
   }
 
   dispose(): void {

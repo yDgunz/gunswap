@@ -47,6 +47,11 @@ interface ChoiceProps<T extends string> {
   onChange: (value: T) => void;
 }
 
+/** Puts a name above a control that has none of its own on show. */
+export const Labelled = ({ text, children }: { text: string; children: ReactNode }) => (
+  <div className="field"><span aria-hidden="true">{text}</span>{children}</div>
+);
+
 /** A row of mutually exclusive buttons. */
 export function Choice<T extends string>({ label, value, options, onChange }: ChoiceProps<T>) {
   return (

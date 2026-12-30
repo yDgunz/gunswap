@@ -26,6 +26,18 @@ export class Materials {
   });
   readonly edge = new LineBasicMaterial({ transparent: true, opacity: EDGE_OPACITY });
 
+  /** One for each surface with a note, since they light up separately. Kept for the next pattern. */
+  private readonly panels: MeshStandardMaterial[] = [];
+
+  panel(index: number, color: string): MeshStandardMaterial {
+    const panel = (this.panels[index] ??= new MeshStandardMaterial({
+      roughness: 0.6, transparent: true, side: DoubleSide, depthWrite: false,
+    }));
+    panel.color.set(color);
+    panel.emissive.set(color);
+    return panel;
+  }
+
   setTheme(theme: SceneTheme): void {
     this.handle.color.set(theme.handle);
     this.figure.color.set(theme.figure);
@@ -41,6 +53,6 @@ export class Materials {
 
   dispose(): void {
     const { prop, lamp, handle, figure, visitor, trail, path, surface, edge } = this;
-    for (const material of [prop, lamp, handle, figure, visitor, trail, path, surface, edge]) material.dispose();
+    for (const material of [prop, lamp, handle, figure, visitor, trail, path, surface, edge, ...this.panels]) material.dispose();
   }
 }

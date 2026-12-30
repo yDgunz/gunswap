@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import type { PatternSpec, RandomOptions } from '../core';
 import { EXAMPLES } from '../library/examples';
-import { Choice, Section } from './controls';
+import { Choice, Labelled, Section } from './controls';
 import { toQuery } from './link';
 
 interface Props {
   spec: PatternSpec;
   random: RandomOptions;
+  /** Which of the two that the choices are for is on, if either. */
+  playing?: 'routine' | 'random';
   onLoad: (spec: PatternSpec) => void;
-  onRandom: () => void;
-  onRoutine: () => void;
   onRandomOptions: (options: RandomOptions) => void;
 }
 
@@ -18,39 +18,50 @@ const STYLES = [[ANY, 'Any'], ['ball', 'Balls'], ['bounce', 'Bounces'], ['club',
 const MODES = [[ANY, 'Any'], ['async', 'Alternating'], ['sync', 'Both hands'], ['passing', 'Passing']] as const;
 const COUNTS = [ANY, '3', '4', '5', '6', '7', '8'].map((n) => [n, n === ANY ? 'Any' : n] as const);
 
-export function Library({ spec, random, onLoad, onRandom, onRoutine, onRandomOptions }: Props) {
+export function Library({ spec, random, playing, onLoad, onRandomOptions }: Props) {
   const current = toQuery(spec);
   const [filter, setFilter] = useState('');
   const groups = matching(filter);
+  const [roomy] = useState(() => matchMedia('(min-width: 821px)').matches);
   return (
     <>
-      <div className="random">
-        <button type="button" className="primary wide" onClick={onRoutine}>Endless routine</button>
-        <button type="button" className="wide" onClick={onRandom}>Random pattern</button>
-        <Choice
-          label="Random props"
-          value={random.style ?? ANY}
-          options={STYLES}
-          onChange={(style) => onRandomOptions({ ...random, style: style === ANY ? undefined : style })}
-        />
-        <Choice
-          label="Random kind of pattern"
-          value={random.mode ?? ANY}
-          options={MODES}
-          onChange={(mode) => onRandomOptions({ ...random, mode: mode === ANY ? undefined : mode })}
-        />
-        <Choice
-          label="Random number of props"
-          value={String(random.props ?? ANY)}
-          options={COUNTS}
-          onChange={(props) => onRandomOptions({ ...random, props: props === ANY ? undefined : Number(props) })}
-        />
+      {/* Folded away on small screens, where it would push the examples out of sight. */}
+      <details className="choices" open={roomy}>
+        <summary>Routine and random choices</summary>
+        <Labelled text="Props">
+          <Choice
+            label="Props"
+            value={random.style ?? ANY}
+            options={STYLES}
+            onChange={(style) => onRandomOptions({ ...random, style: style === ANY ? undefined : style })}
+          />
+        </Labelled>
+        <Labelled text="Number of props">
+          <Choice
+            label="Number of props"
+            value={String(random.props ?? ANY)}
+            options={COUNTS}
+            onChange={(props) => onRandomOptions({ ...random, props: props === ANY ? undefined : Number(props) })}
+          />
+        </Labelled>
+        <Labelled text="Kind of pattern">
+          <Choice
+            label="Kind of pattern"
+            value={random.mode ?? ANY}
+            options={MODES}
+            onChange={(mode) => onRandomOptions({ ...random, mode: mode === ANY ? undefined : mode })}
+          />
+        </Labelled>
         <p className="note">
-          {random.mode === 'sync'
-            ? 'Routines only have alternating hands so far.'
-            : 'Routines take these choices as a starting point. Props and people come and go.'}
+          {playing === 'routine'
+            ? random.mode === 'sync'
+              ? 'Routines only have alternating hands so far.'
+              : 'The routine starts from these choices, then props and people come and go.'
+            : playing === 'random'
+              ? 'Each choice brings up another pattern that fits.'
+              : 'For the next endless routine or random pattern.'}
         </p>
-      </div>
+      </details>
       <input
         type="text"
         aria-label="Filter examples"
@@ -72,7 +83,7 @@ export function Library({ spec, random, onLoad, onRandom, onRoutine, onRandomOpt
                   onClick={() => onLoad(example.spec)}
                 >
                   <span>{example.name}</span>
-                  <code>{example.spec.siteswap}</code>
+                  <code>{example.detail ?? example.spec.siteswap}</code>
                 </button>
               </li>
             ))}

@@ -34,6 +34,9 @@ export const SCENE_THEMES: Record<'light' | 'dark' | 'glow', SceneTheme> = {
 
 const MIXED = ['#e5484d', '#ffb224', '#2f7df6', '#12a594', '#8e4ec6', '#f76b15', '#e93d82', '#0ea5e9', '#65a30d'];
 
+/** A colour for a note, the same in every octave. */
+export const noteColor = (note: number): string => `hsl(${(note % 12) * 30}, 78%, 56%)`;
+
 /** Ways to colour the props. "Path" gives props that follow one another the same colour. */
 const PALETTES = {
   mixed: (prop: number, _path: number) => MIXED[prop % MIXED.length],

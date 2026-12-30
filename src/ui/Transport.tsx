@@ -7,6 +7,8 @@ interface Props {
   pattern: Pattern;
   playing: boolean;
   speed: number;
+  /** What is being juggled, if it has a name. */
+  title?: ReactNode;
   /** Takes the place of the siteswap above the scrubber. */
   diagram?: ReactNode;
   /** For a routine, says what is going on instead of spelling it all out. */
@@ -22,7 +24,7 @@ const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2];
  * Playback controls. The scrubber and the highlighted throw follow every frame, so
  * they are updated directly instead of through React.
  */
-export function Transport({ stage, pattern, playing, speed, diagram, caption, onPlaying, onSpeed }: Props) {
+export function Transport({ stage, pattern, playing, speed, title, diagram, caption, onPlaying, onSpeed }: Props) {
   const scrubber = useRef<HTMLInputElement>(null);
   const ticker = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState(stage.currentView);
@@ -63,6 +65,7 @@ export function Transport({ stage, pattern, playing, speed, diagram, caption, on
 
   return (
     <div className="transport">
+      <p className="title">{title}</p>
       {caption}
       {diagram}
       {ticking && (

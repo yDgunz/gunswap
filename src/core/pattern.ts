@@ -93,6 +93,8 @@ export interface Bounce {
   /** In seconds. */
   time: number;
   prop: number;
+  /** Who threw it. */
+  juggler: number;
   /** Which surface, by its place in the pattern's list. */
   surface: number;
   position: Vec3;
@@ -180,12 +182,17 @@ export class Pattern {
 
   /** Whether it is a string of different tricks, instead of one that repeats. */
   get isRoutine(): boolean {
-    return this.notation.length >= ROUTINE;
+    return this.notation.length >= ROUTINE && !this.isSong;
   }
 
-  /** Seconds worth playing before it is all the same again. In a routine, never mind which prop is which. */
+  /** Whether it plays a tune. Only then do surfaces have notes of their own. */
+  get isSong(): boolean {
+    return this.surfaces.some((s) => s.note !== undefined);
+  }
+
+  /** Seconds worth playing before it is all the same again. In a routine or a song, never mind which prop is which. */
   get span(): number {
-    return this.isRoutine ? this.period : this.loop;
+    return this.isRoutine || this.isSong ? this.period : this.loop;
   }
 
   /** Whether a juggler is there: 1 if so, 0 if not, and in between as they come and go. */
@@ -446,7 +453,7 @@ class Compiler {
           const [before, after] = [leg.flight.arcs[i], leg.flight.arcs[i + 1]];
           const incoming = fall(before.velocity, after.start - before.start);
           const speed = Math.abs(dot(incoming, this.surfaces[surface].normal));
-          bounces.push({ time: released * beat + after.start, surface, position: after.position, speed });
+          bounces.push({ time: released * beat + after.start, juggler: from.juggler, surface, position: after.position, speed });
         });
       }
       at = caught;

@@ -11,6 +11,8 @@ export interface SurfaceSpec {
   heading: number;
   /** Half the length of a side, in metres. */
   size: number;
+  /** The note it plays, as a MIDI number. Without one, it is given a note by its place in the list. */
+  note?: number;
 }
 
 /** The same square, ready for geometry. `right` and `up` are unit vectors along its sides. */
@@ -20,17 +22,18 @@ export interface Surface {
   right: Vec3;
   up: Vec3;
   size: number;
+  note?: number;
 }
 
 const RADIANS = Math.PI / 180;
 
-export function toSurface({ x, y, z, tilt, heading, size }: SurfaceSpec): Surface {
+export function toSurface({ x, y, z, tilt, heading, size, note }: SurfaceSpec): Surface {
   const t = tilt * RADIANS;
   const h = heading * RADIANS;
   const normal = vec(Math.sin(t) * Math.sin(h), Math.cos(t), Math.sin(t) * Math.cos(h));
   // One pair of sides is always horizontal.
   const right = vec(Math.cos(h), 0, -Math.sin(h));
-  return { center: vec(x, y, z), normal, right, up: cross(normal, right), size };
+  return { center: vec(x, y, z), normal, right, up: cross(normal, right), size, note };
 }
 
 const surface = (spec: Partial<SurfaceSpec>): SurfaceSpec => ({
