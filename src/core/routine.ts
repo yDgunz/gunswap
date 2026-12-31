@@ -1,6 +1,6 @@
 import { hasCollisions } from './collide';
 import { PatternError } from './errors';
-import { FLOURISHES } from './flourish';
+import { fitFlourish, FLOURISHES } from './flourish';
 import { splitPaths } from './handPath';
 import { parseSiteswap, type Throw } from './notation';
 import { createPropPose, DEFAULT_SPEC, Pattern, type PatternSpec } from './pattern';
@@ -33,7 +33,7 @@ export interface Caption {
   note: string;
 }
 
-type Path = readonly [path: string, note: string];
+type Path = readonly [path: string, note: string, dwell?: number];
 
 /** Different ways to move the hands. Which ones suit a trick is found out by trying them. */
 const PATHS: readonly Path[] = [
@@ -54,7 +54,7 @@ const PATHS: readonly Path[] = [
   ['(45)(5)', 'long sweeps'],
 ];
 /** The same for clubs, which are turned on the way as well. */
-const CLUB_PATHS: readonly Path[] = Object.entries(FLOURISHES).map(([note, path]) => [path, note]);
+const CLUB_PATHS: readonly Path[] = Object.entries(FLOURISHES).map(([note, { path, dwell }]) => [path, note, dwell]);
 const PLAIN = PATHS[0][0];
 /** The ones that leave most room, for getting from one trick to another. */
 const ROOMY = ['(45)(5)', '(36)(-2)', '(40)(20)', '(28,24)(10,24)', '(45)(15)', '(30,0,8)(10,0,-14)', '(12,0,-12)(34,0,8)'];
@@ -247,10 +247,10 @@ class Composer {
       if (paths.length === 0) continue;
       const part = [beatsOf(siteswap), REST];
       const beats = Math.ceil(PHRASE / part[0].length) * part[0].length;
-      const phrase = ([path, note]: Path) => {
+      const phrase = ([path, note, dwell]: Path) => {
         const style = siteswap.includes('B') ? 'off the floor, ' : siteswap.includes('{') ? 'claws, ' : '';
         this.caption(nameOf(siteswap), style + note);
-        this.perform(part, beats, [path, PLAIN]);
+        this.perform(dwell ? [holding(part[0], dwell), REST] : part, beats, [fitFlourish({ path, dwell }, siteswap).path, PLAIN]);
       };
       let first = 0;
       const begin = (attempt: number) => {
@@ -270,13 +270,16 @@ class Composer {
     return false;
   }
 
-  /** In any order, except that flourishes take turns with ordinary hand paths. */
+  /** In any order, except that flourishes take turns with ordinary hand paths. The most demanding is tried first until it's been done. */
   private varied(paths: readonly Path[]): Path[] {
     const mixed = shuffled(paths, this.random);
     const flourishes = mixed.filter((p) => CLUB_PATHS.includes(p));
     if (flourishes.length === 0) return mixed;
     const others = mixed.filter((p) => !CLUB_PATHS.includes(p));
-    const turns = this.random() < 0.5 ? [flourishes, others] : [others, flourishes];
+    const demanding = flourishes.findIndex(([, , dwell]) => dwell);
+    const isDue = demanding >= 0 && !this.captions.some((c) => c.note === flourishes[demanding][1]);
+    if (isDue) flourishes.unshift(...flourishes.splice(demanding, 1));
+    const turns = isDue || this.random() < 0.5 ? [flourishes, others] : [others, flourishes];
     return mixed.flatMap((_, i) => turns.flatMap((t) => t.slice(i, i + 1)));
   }
 
@@ -366,6 +369,10 @@ const openingNote = (props: number): string => (props % 2 ? 'cascade' : 'fountai
 const beatsOf = (siteswap: string): Beat[] =>
   parseSiteswap(siteswap).jugglers[0].map(({ throws: [spec] }) => ({ spec, text: siteswap.slice(spec.at, spec.end) }));
 
+/** The same throws after holding on for longer. */
+const holding = (part: Beat[], dwell: number): Beat[] =>
+  part.map((beat) => (beat.spec.value ? { ...beat, text: `${beat.text}D{${dwell}}` } : beat));
+
 const REST = beatsOf('0');
 /** Beats of lookahead, which is more than the highest throw. */
 const DEPTH = 15;
@@ -449,7 +456,7 @@ function rehearse(siteswap: string, setting: PatternSpec): readonly Path[] {
   let clean = rehearsals.get(key);
   if (!clean) {
     const paths = setting.props.includes('club') ? [...PATHS, ...CLUB_PATHS] : PATHS;
-    clean = paths.filter(([path]) => !collides({ ...setting, siteswap, path }));
+    clean = paths.filter(([path, , dwell]) => !collides({ ...setting, siteswap, ...fitFlourish({ path, dwell }, siteswap) }));
     rehearsals.set(key, clean);
   }
   return clean;

@@ -17,6 +17,6 @@ export { composeSong, noteName, noteNumber, noteOf, readPart, type Song } from '
 export { arrange, Frame, type Formation, type Stance } from './stance';
 export * from './surface';
 export { swapLandings, timedThrows, type Moment, type TimedThrow } from './timeline';
-export { FLOURISHES } from './flourish';
+export { fitFlourish, FLOURISHES, type Flourish } from './flourish';
 export type { HandPose } from './handTrack';
 export type { Vec3 } from './vec3';

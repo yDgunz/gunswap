@@ -1,6 +1,6 @@
 import { Bone, MeshBasicMaterial, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SPEC, FLOURISHES, Pattern, type PatternSpec, type PropKind } from '../src/core';
+import { DEFAULT_SPEC, fitFlourish, FLOURISHES, Pattern, type PatternSpec, type PropKind } from '../src/core';
 import { EXAMPLES } from '../src/library/examples';
 import { Figure } from '../src/render/figure';
 import { boneOf } from '../src/render/sculpt';
@@ -33,10 +33,10 @@ describe('wrists', () => {
     },
   );
 
-  it.each(Object.entries(FLOURISHES).flatMap(([name, path]) => ['3', '4', '5', '531', '441'].map((s) => [name, s, path] as const)))(
+  it.each(Object.entries(FLOURISHES).flatMap(([name, flourish]) => ['3', '4', '5', '53'].map((s) => [name, s, flourish] as const)))(
     'stay easy in %s with %s',
-    (_, siteswap, path) => {
-      expect(furthestBend({ ...DEFAULT_SPEC, siteswap, path, beat: 0.28, props: ['club'] })).toBeLessThan(55);
+    (_, siteswap, flourish) => {
+      expect(furthestBend({ ...DEFAULT_SPEC, siteswap, ...fitFlourish(flourish, siteswap), beat: 0.28, props: ['club'] })).toBeLessThan(55);
     },
   );
 

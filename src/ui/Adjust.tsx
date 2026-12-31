@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  arrange, FLOURISHES, noteName, noteOf, SURFACE_PRESETS, type Formation, type Pattern, type PatternSpec, type PropKind, type Stance, type SurfaceSpec,
+  arrange, DEFAULT_SPEC, fitFlourish, FLOURISHES, noteName, noteOf, SURFACE_PRESETS, type Formation, type Pattern, type PatternSpec, type PropKind, type Stance, type SurfaceSpec,
 } from '../core';
 import { DEFAULT_SPACING } from '../core/pattern';
 import type { Look } from '../render/stage';
@@ -17,17 +17,20 @@ interface Props {
   onLook: (change: Partial<Look>) => void;
 }
 
-const PATHS = [
+const PATHS: readonly (readonly [path: string, name: string, dwell?: number])[] = [
   ['(30)(10)', 'Inside'],
   ['(10)(30)', 'Outside'],
   ['(30)(10).(10)(30)', 'Half and half'],
   ['(3,5)(-30,5).(-3,-10)(30,-10).(0,-10)(-30,-10)', 'Mills Mess'],
   ['(-20)(20).(20)(-20)', 'Windmill'],
   ['(32)(38,-5,25)(12,0,50)e(36,-5,28)', 'Behind the back'],
-] as const;
+];
 
 /** These turn the club too, so they mean little for anything else. */
-const CLUB_PATHS = Object.entries(FLOURISHES).map(([name, path]) => [path, name[0].toUpperCase() + name.slice(1)] as const);
+const clubPaths = (siteswap?: string) => Object.entries(FLOURISHES).map(([name, flourish]) => {
+  const { path, dwell } = siteswap ? fitFlourish(flourish, siteswap) : flourish;
+  return [path, name[0].toUpperCase() + name.slice(1), dwell] as const;
+});
 
 const PROPS: Record<string, PropKind[]> = {
   ball: ['ball'],
@@ -41,6 +44,10 @@ const MAX_SURFACES = 10;
 const NOTES = Array.from({ length: 37 }, (_, i) => 48 + i);
 
 export function Adjust({ spec, pattern, look, isShow, onChange, onLook }: Props) {
+  // A path has to suit one juggler's throws to depend on them.
+  const flourishes = clubPaths(pattern.jugglerCount === 1 ? pattern.spec.siteswap : undefined);
+  /** Whether it is only held for so long because of its path, and not for the next one chosen. */
+  const needsLonger = flourishes.some(([path, , dwell]) => path === spec.path && dwell === spec.dwell);
   const seconds = (value: number) => `${value.toFixed(2)} s`;
   return (
     <>
@@ -106,8 +113,8 @@ export function Adjust({ spec, pattern, look, isShow, onChange, onLook }: Props)
           />
         </label>
         <div className="chips">
-          {(spec.props.includes('club') ? [...PATHS, ...CLUB_PATHS] : PATHS).map(([path, name]) => (
-            <button key={name} type="button" aria-pressed={path === spec.path} onClick={() => onChange({ path })}>
+          {(spec.props.includes('club') ? [...PATHS, ...flourishes] : PATHS).map(([path, name, dwell]) => (
+            <button key={name} type="button" aria-pressed={path === spec.path} onClick={() => onChange({ path, dwell: dwell ?? (needsLonger ? DEFAULT_SPEC.dwell : spec.dwell) })}>
               {name}
             </button>
           ))}

@@ -24,9 +24,15 @@ const force = { beat: 0.26, path: '(30)(15)', surfaces: SURFACE_PRESETS.floor };
 const clubs = { props: ['club' as const], beat: 0.28 };
 
 const { chops, tomahawks, fans, wipers } = FLOURISHES;
-const plain = '(30)(10)';
 /** Slow enough to see what the club is doing. */
 const flourish = { ...clubs, beat: 0.3 };
+
+/** Chops, and then two of everything else. Clubs are held for longer around the chops, and led in and out of them. */
+const medley = [
+  `${chops.path}*4.(34)(-6,-6)*2.(30)(10)*2`,
+  ...[tomahawks, FLOURISHES['low swings'], fans, wipers].map(({ path }) => `${path}*2.(30)(10)*2`),
+  '(34,8)(4,-6)*2',
+].join('.');
 
 export const EXAMPLES: ExampleGroup[] = [
   {
@@ -87,15 +93,15 @@ export const EXAMPLES: ExampleGroup[] = [
   {
     name: 'Club tricks',
     examples: [
-      example('Chops', '3', { ...flourish, path: chops }),
-      example('Chop on one side', '3', { ...flourish, path: `${chops}.${plain}` }),
-      example('Tomahawks', '3', { ...flourish, path: tomahawks }),
-      example('Low swings', '3', { ...flourish, path: FLOURISHES['low swings'] }),
-      example('Fans', '3', { ...flourish, path: fans }),
-      example('Wipers', '3', { ...flourish, path: wipers }),
-      example('Medley', '3', { ...flourish, path: Object.values(FLOURISHES).map((path) => `${path}*2.${plain}*2`).join('.') }),
-      example('Four club chops', '4', { ...flourish, path: chops }),
-      example('531 with chops', '531', { ...flourish, path: chops }),
+      example('Chops', '3', { ...flourish, ...chops }),
+      example('Chop on one side', '3', { ...flourish, ...chops, path: `${chops.path}.(34,0,6)(10,0,-12)` }),
+      example('Tomahawks', '3', { ...flourish, ...tomahawks }),
+      example('Low swings', '3', { ...flourish, ...FLOURISHES['low swings'] }),
+      example('Fans', '3', { ...flourish, ...fans }),
+      example('Wipers', '3', { ...flourish, ...wipers }),
+      { ...example('Medley', `${'3D{1.5}'.repeat(4)}${'3'.repeat(21)}3D{1.5}`, { ...flourish, path: medley }), detail: '3' },
+      example('Four club chops', '4', { ...flourish, ...chops }),
+      example('Five club chops', '5', { ...flourish, ...chops }),
     ],
   },
   {

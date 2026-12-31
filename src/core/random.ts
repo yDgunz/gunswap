@@ -1,6 +1,6 @@
 import { hasCollisions } from './collide';
 import { PatternError } from './errors';
-import { FLOURISHES } from './flourish';
+import { fitFlourish, FLOURISHES } from './flourish';
 import type { Mode } from './machine';
 import { parseSiteswap } from './notation';
 import { DEFAULT_SPEC, Pattern, type PatternSpec } from './pattern';
@@ -68,8 +68,10 @@ function propose(options: RandomOptions, pick: Pick, random: () => number): Patt
       beat: pick([0.24, 0.27, 0.3]),
     };
   }
-  const paths = style === 'club' && random() < 0.5 ? Object.values(FLOURISHES) : PATHS;
-  return { ...DEFAULT_SPEC, siteswap, path: passing ? PATHS[0] : pick(paths), props: [style], beat: 0.25 };
+  const spec = { ...DEFAULT_SPEC, siteswap, props: [style], beat: 0.25 };
+  if (passing) return { ...spec, path: PATHS[0] };
+  if (style === 'club' && random() < 0.5) return { ...spec, ...fitFlourish(pick(Object.values(FLOURISHES)), siteswap) };
+  return { ...spec, path: pick(PATHS) };
 }
 
 /** Sends the highest throw by way of the floor, and perhaps some of the others. */
