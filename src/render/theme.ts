@@ -34,7 +34,7 @@ export const SCENE_THEMES: Record<'light' | 'dark' | 'glow', SceneTheme> = {
   },
   dark: {
     background: '#14161a',
-    figure: '#4d5461',
+    figure: '#596172',
     surface: '#3a404b',
     line: '#9aa3b2',
     handle: '#e8eaee',

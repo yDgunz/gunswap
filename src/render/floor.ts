@@ -1,4 +1,4 @@
-import { Color, Mesh, PlaneGeometry, ShaderMaterial, ShadowMaterial, Vector4, type Vector3 } from 'three';
+import { CircleGeometry, Color, Mesh, ShaderMaterial, Vector4, type Vector3 } from 'three';
 import type { Bounce, Pattern } from '../core';
 import { EXPOSE, LAMP_UNIFORMS, MAX_LAMPS, type Lamps } from './lamps';
 import type { SceneTheme } from './theme';
@@ -29,49 +29,45 @@ const fragmentShader = /* glsl */ `
 
   void main() {
     float fade = 1.0 - smoothstep(extent.z, extent.w, distance(vWorld.xz, extent.xy));
-    if (fade <= 0.0) {
-      gl_FragColor = vec4(background, 1.0);
-      #include <colorspace_fragment>
-      return;
-    }
     vec3 look = normalize(vWorld - cameraPosition);
-    float shine = mirrored * fade * (0.2 + 0.8 * pow(1.0 - max(0.0, -look.y), 3.0));
+    float graze = 1.0 - max(0.0, -look.y);
+    float shine = mirrored * fade * (0.2 + 0.8 * graze * graze * graze);
     vec3 color = vec3(0.0);
     for (int i = 0; i < ${MAX_LAMPS}; i++) {
       if (i >= lampCount) break;
       vec3 way = lampAt[i] - vWorld;
       float apart = dot(way, way);
-      color += lampColor[i] * pool * fade * max(0.0, way.y) / (sqrt(apart) * (apart + 0.05));
+      float light = pool * fade * max(0.0, way.y) * inversesqrt(apart) / (apart + 0.05);
       // Its reflection is where it would be under the floor. How near does this line of sight pass to that?
       vec3 to = vec3(lampAt[i].x, 2.0 * vWorld.y - lampAt[i].y, lampAt[i].z) - cameraPosition;
       vec3 off = to - look * dot(to, look);
       // Polished floors smear reflections towards the viewer, and more so the further away things are.
       float blur = 0.0016 + 0.004 * way.y * way.y;
-      color += lampColor[i] * shine * 0.0022 / (off.x * off.x + off.z * off.z + off.y * off.y * 0.09 + blur)
-        * exp(-22.0 * (dot(off.xz, off.xz) + off.y * off.y * 0.12));
+      float miss = dot(off.xz, off.xz) + off.y * off.y * 0.1;
+      float near = max(0.0, 1.0 - 9.0 * miss);
+      color += lampColor[i] * (light + shine * 0.0022 * near * near / (miss + blur));
     }
     for (int i = 0; i < ${MAX_RIPPLES}; i++) {
-      if (ripples[i].w <= 0.0) continue;
+      if (ripples[i].w <= 0.0) break;
       float age = ripples[i].z;
       float away = distance(vWorld.xz, ripples[i].xy);
       float front = 0.04 + spread * (1.0 - (1.0 - age) * (1.0 - age));
-      float ring = exp(-pow((away - front) / (0.008 + 0.022 * age), 2.0));
-      float echo = 0.35 * exp(-pow((away - front * 0.62) / (0.008 + 0.018 * age), 2.0));
-      color += rippleColor[i] * (ring + echo) * ripples[i].w * (1.0 - age) * (1.0 - age);
+      float ring = (away - front) / (0.008 + 0.022 * age);
+      float echo = (away - front * 0.62) / (0.008 + 0.018 * age);
+      color += rippleColor[i] * (exp(-ring * ring) + 0.35 * exp(-echo * echo)) * ripples[i].w * (1.0 - age) * (1.0 - age);
     }
     gl_FragColor = vec4(background + expose(color), 1.0);
     #include <colorspace_fragment>
   }`;
 
 /** A polished floor, that lights shine on and are reflected in. It fades into the background before it ends. */
-export class Floor extends Mesh<PlaneGeometry, ShaderMaterial> {
-  private readonly shadow = new Mesh(new PlaneGeometry(1, 1), new ShadowMaterial({ opacity: 0.1, depthWrite: false }));
+export class Floor extends Mesh<CircleGeometry, ShaderMaterial> {
   private hits: Bounce[] = [];
   private colors: Color[] = [];
   private pattern?: Pattern;
 
   constructor(lamps: Lamps) {
-    super(new PlaneGeometry(1, 1), new ShaderMaterial({
+    super(new CircleGeometry(1, 64), new ShaderMaterial({
       vertexShader,
       fragmentShader,
       uniforms: {
@@ -86,13 +82,8 @@ export class Floor extends Mesh<PlaneGeometry, ShaderMaterial> {
       },
     }));
     this.rotation.x = -Math.PI / 2;
-    this.scale.setScalar(60);
-    this.shadow.receiveShadow = true;
-    this.shadow.position.z = 1e-5;
-    this.add(this.shadow);
-    // Everything else lies on it, or is above it.
-    this.renderOrder = -2;
-    this.shadow.renderOrder = -1;
+    // The last solid thing to be drawn, so that nothing is worked out for what is hidden behind the rest.
+    this.renderOrder = 1;
   }
 
   private get uniforms() {
@@ -103,8 +94,8 @@ export class Floor extends Mesh<PlaneGeometry, ShaderMaterial> {
     this.uniforms.background.value.set(theme.background);
     this.uniforms.pool.value = theme.pool;
     this.uniforms.mirrored.value = theme.mirror;
-    this.shadow.material.opacity = theme.shadow;
-    this.shadow.visible = theme.shadow > 0;
+    // Without lights to shine on it, it looks the same as the background.
+    this.visible = theme.pool > 0 || theme.mirror > 0;
   }
 
   setPattern(pattern: Pattern, colors: string[], center: Vector3, reach: number, ripples: boolean): void {
@@ -112,6 +103,7 @@ export class Floor extends Mesh<PlaneGeometry, ShaderMaterial> {
     this.colors = colors.map((c) => new Color(c));
     this.position.set(center.x, 0, center.z);
     this.uniforms.extent.value.set(center.x, center.z, reach * 0.8, reach * 2.6);
+    this.scale.setScalar(reach * 2.6);
     // Songs have many small panels, close together.
     this.uniforms.spread.value = pattern.isSong ? 0.26 : 0.6;
     const level = (b: Bounce) => pattern.surfaces[b.surface].normal.y > 0.8 && b.position.y < 0.3;
@@ -120,6 +112,7 @@ export class Floor extends Mesh<PlaneGeometry, ShaderMaterial> {
 
   /** Lays the floor at a height, with ripples where props have just hit it. */
   update(time: number, height: number): void {
+    if (!this.visible) return;
     this.position.y = height;
     const { ripples, rippleColor } = this.uniforms;
     const period = this.pattern?.period ?? 1;
@@ -136,7 +129,5 @@ export class Floor extends Mesh<PlaneGeometry, ShaderMaterial> {
   dispose(): void {
     this.geometry.dispose();
     this.material.dispose();
-    this.shadow.geometry.dispose();
-    this.shadow.material.dispose();
   }
 }

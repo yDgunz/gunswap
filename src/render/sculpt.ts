@@ -1,9 +1,9 @@
 import { solveArm, type Vec3 } from '../core';
-import { vec } from '../core/vec3';
+import { add, normalize, scale, sub, vec } from '../core/vec3';
 
 /** How finely the body is modelled, and the hands, which have gaps between their fingers. In metres. */
-const CELL = 0.0105;
-const FINE = 0.0038;
+const CELL = 0.0155;
+const FINE = 0.004;
 /** Space is searched for the surface in blocks this many cells wide. */
 const BLOCK = 5;
 
@@ -57,18 +57,30 @@ const YOKE = [vec(0.014, 1.492, SPINE + 0.008), vec(SHOULDER.x - 0.045, SHOULDER
 
 /** Head to hips, but without the head: an ellipse at every height. These are half its width and half its depth, from the bottom up. */
 const TORSO = [
-  [1.03, 0.104, 0.075], [1.07, 0.107, 0.077], [1.13, 0.111, 0.078], [1.21, 0.124, 0.082],
+  [1.03, 0.105, 0.075], [1.07, 0.106, 0.0762], [1.13, 0.1115, 0.0785], [1.21, 0.124, 0.082],
   [1.29, 0.14, 0.086], [1.35, 0.146, 0.083], [1.4, 0.134, 0.072], [1.44, 0.092, 0.056], [1.475, 0.054, 0.044], [1.51, 0.041, 0.04],
   [1.56, 0.038, 0.039], [1.6, 0.038, 0.039],
 ];
 
+/** How far down the hips go from there. */
+const HIPS = 0.125;
+
+/** The hips, which round off so gradually that there's no telling where they start. `down` is from there. */
+function hips(x: number, down: number, z: number): number {
+  const [, w, d] = TORSO[0];
+  const u = down / HIPS;
+  const steep = hypot((2 * x) / (w * w), (2.6 * u ** 1.6) / HIPS, (2 * z) / (d * d));
+  return ((x / w) ** 2 + (z / d) ** 2 + u ** 2.6 - 1) / max(12, steep);
+}
+
 /** Half the thickness of the arm, as a smooth function of the way from the shoulder to the elbow, and from there to the wrist. */
-const UPPER = [0.0365, 0.0398, 0.0385, 0.0345, 0.0305, 0.0275];
-const LOWER = [0.0275, 0.0295, 0.0285, 0.0245, 0.0205, 0.0185];
+const UPPER = [0.0365, 0.0395, 0.0383, 0.0352, 0.0322, 0.0302];
+const LOWER = [0.0302, 0.0298, 0.0278, 0.0245, 0.0208, 0.0185];
 
 function torso(x: number, y: number, z: number): number {
   const low = TORSO[0][0];
   const high = TORSO[TORSO.length - 1][0];
+  if (y < low) return hips(x, low - y, z);
   const level = min(high, max(low, y));
   let i = 0;
   while (i < TORSO.length - 2 && TORSO[i + 1][0] < level) i++;
@@ -77,18 +89,17 @@ function torso(x: number, y: number, z: number): number {
   // Smooth through the heights that are given, instead of having a crease at each.
   const [before, after] = [TORSO[max(0, i - 1)], TORSO[min(TORSO.length - 1, i + 2)]];
   const curve = (n: 1 | 2) => {
-    const m0 = ((b[n] - before[n]) / (b[0] - before[0])) * (b[0] - a[0]);
+    // Going straight down at the bottom, to meet the hips.
+    const m0 = i === 0 ? 0 : ((b[n] - before[n]) / (b[0] - before[0])) * (b[0] - a[0]);
     const m1 = ((after[n] - a[n]) / (after[0] - a[0])) * (b[0] - a[0]);
     return a[n] * (1 + 2 * t) * (1 - t) ** 2 + m0 * t * (1 - t) ** 2 + b[n] * t * t * (3 - 2 * t) + m1 * t * t * (t - 1);
   };
-  // Shrunk by the size of its rounded ends.
-  const round = 0.025;
-  const [w, d] = [curve(1) - round, curve(2) - round];
+  const [w, d] = [curve(1), curve(2)];
   const near = sqrt((x / w) ** 2 + (z / d) ** 2);
   const slope = sqrt((x / (w * w)) ** 2 + (z / (d * d)) ** 2);
   const sideways = near < 1e-6 ? -min(w, d) : (near * (near - 1)) / slope;
   const beyond = abs(y - level);
-  return (beyond > 0 ? hypot(max(0, sideways), beyond) : sideways) - round;
+  return beyond > 0 ? hypot(max(0, sideways), beyond) : sideways;
 }
 
 /** Everything but the arms. */
@@ -96,8 +107,7 @@ function trunk(x: number, y: number, z: number): number {
   const head = blend(
     egg(x, y - 1.648, z - SPINE + 0.004, 0.078, 0.098, 0.09), egg(x, y - 1.588, z - SPINE + 0.024, 0.052, 0.055, 0.058), 0.05,
   );
-  const hips = egg(x, y - TORSO[0][0], z - SPINE, TORSO[0][1], 0.095, TORSO[0][2]);
-  return blend(blend(torso(x, y, z - SPINE), hips, 0.008), head, 0.03);
+  return blend(torso(x, y, z - SPINE), head, 0.03);
 }
 
 /** Distance to a limb whose thickness changes along it. */
@@ -113,8 +123,29 @@ function limb(x: number, y: number, z: number, a: Vec3, b: Vec3, sizes: number[]
   return hypot(x - a.x - dx * t, y - a.y - dy * t, z - a.z - dz * t) - size;
 }
 
+/** Where the arm leaves its line before the elbow, and joins the next one after it. It curves from one to the other. */
+const [BEFORE, AFTER] = [SHOULDER, WRIST].map((end) => add(ELBOW, scale(normalize(sub(end, ELBOW)), 0.042)));
+
+function bend(x: number, y: number, z: number): number {
+  // Close in on the nearest place along the curve.
+  let [t, step, nearest] = [0.5, 0.25, Infinity];
+  const from = (u: number) => {
+    const [a, b, c] = [(1 - u) ** 2, 2 * u * (1 - u), u * u];
+    return hypot(
+      x - a * BEFORE.x - b * ELBOW.x - c * AFTER.x, y - a * BEFORE.y - b * ELBOW.y - c * AFTER.y,
+      z - a * BEFORE.z - b * ELBOW.z - c * AFTER.z,
+    );
+  };
+  for (; step > 0.0005; step /= 2) {
+    const [low, high] = [from(t - step), from(t + step)];
+    t += low < high ? -step : step;
+    nearest = min(nearest, low, high);
+  }
+  return nearest - LOWER[0];
+}
+
 const arm = (x: number, y: number, z: number) =>
-  blend(limb(x, y, z, SHOULDER, ELBOW, UPPER), limb(x, y, z, ELBOW, WRIST, LOWER), 0.025);
+  min(limb(x, y, z, SHOULDER, BEFORE, UPPER), bend(x, y, z), limb(x, y, z, AFTER, WRIST, LOWER));
 
 type Rod = [Vec3, Vec3, number, number];
 /** Three rods, end to end. */
@@ -175,7 +206,7 @@ export type Part = 'whole' | 'arms';
 
 /** Distance to the surface of the right half of the body. The left half is its mirror image. */
 function distance(part: Part, x: number, y: number, z: number): number {
-  const limbs = blend(arm(x, y, z), hand(x - WRIST.x, y - WRIST.y, z - WRIST.z + WRIST_BACK), 0.02);
+  const limbs = blend(arm(x, y, z), hand(x - WRIST.x, y - WRIST.y, z - WRIST.z + WRIST_BACK), 0.03);
   if (part === 'arms') return limbs;
   // Only the shoulder grows out of the body. Further down, arms that come close don't stick to it.
   const joined = 0.004 + 0.056 * smooth(1.24, 1.36, y);

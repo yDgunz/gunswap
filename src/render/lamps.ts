@@ -1,4 +1,4 @@
-import { Color, Vector3, type Material } from 'three';
+import { Color, Vector3, type Camera, type Material } from 'three';
 import { createPropPose, type Pattern, type PropKind, type PropPose } from '../core';
 
 /** How many props can light up what is around them. */
@@ -23,6 +23,8 @@ export class Lamps {
   readonly uniforms = {
     lampAt: { value: Array.from({ length: MAX_LAMPS }, () => new Vector3()) },
     lampColor: { value: Array.from({ length: MAX_LAMPS }, () => new Color()) },
+    /** Where they are for the camera, which saves working it out for every pixel. */
+    lampNear: { value: Array.from({ length: MAX_LAMPS }, () => new Vector3()) },
     lampCount: { value: 0 },
     /** The light that catches the edges of things. */
     rim: { value: new Color(0) },
@@ -36,11 +38,12 @@ export class Lamps {
     this.uniforms.lampCount.value = this.colors.length;
   }
 
-  update(pattern: Pattern, time: number): void {
-    const { lampAt, lampColor } = this.uniforms;
+  update(pattern: Pattern, time: number, camera: Camera): void {
+    const { lampAt, lampNear, lampColor } = this.uniforms;
     this.colors.forEach((color, prop) => {
       pattern.sampleProp(this.pose, prop, time);
       LAMP_OF[pattern.props[prop].kind](lampAt.value[prop], this.pose);
+      lampNear.value[prop].copy(lampAt.value[prop]).applyMatrix4(camera.matrixWorldInverse);
       lampColor.value[prop].copy(color).multiplyScalar(this.pose.presence);
     });
   }
@@ -50,7 +53,7 @@ export class Lamps {
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${LAMP_UNIFORMS}\n${EXPOSE}\nuniform vec3 rim;`)
+        .replace('#include <common>', `#include <common>\n${LAMP_UNIFORMS}\n${EXPOSE}\nuniform vec3 lampNear[${MAX_LAMPS}];\nuniform vec3 rim;`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${LIT_BY_LAMPS}`)
         .replace('#include <opaque_fragment>', '#include <opaque_fragment>\nif (lampCount > 0) gl_FragColor.rgb = expose(gl_FragColor.rgb);');
     };
@@ -72,16 +75,23 @@ export const LAMP_UNIFORMS = /* glsl */ `
 const LIT_BY_LAMPS = /* glsl */ `
   {
     vec3 eye = normalize(vViewPosition);
+    vec3 lit = vec3(0.0);
     for (int i = 0; i < ${MAX_LAMPS}; i++) {
       if (i >= lampCount) break;
-      vec3 way = (viewMatrix * vec4(lampAt[i], 1.0)).xyz + vViewPosition;
+      vec3 way = lampNear[i] + vViewPosition;
       float apart = dot(way, way);
-      way /= sqrt(apart);
-      float facing = max(0.0, (dot(normal, way) + 0.25) / 1.25);
-      float shine = pow(max(0.0, dot(normal, normalize(way + eye))), 38.0);
-      totalEmissiveRadiance += lampColor[i] * (0.021 * facing * facing + 0.03 * shine * facing) / (apart + 0.022);
+      way *= inversesqrt(apart);
+      float facing = max(0.0, dot(normal, way) * 0.8 + 0.2);
+      vec3 between = way + eye;
+      float shine = max(0.0, dot(normal, between));
+      shine *= shine / dot(between, between);
+      shine *= shine;
+      shine *= shine;
+      shine *= shine;
       // Fingers closed around a light let some of it through.
-      totalEmissiveRadiance += lampColor[i] * 0.45 * exp(-420.0 * apart);
+      float through = max(0.0, 1.0 - 150.0 * apart);
+      lit += lampColor[i] * (facing * (0.021 * facing + 0.026 * shine) / (apart + 0.022) + 0.45 * through * through * through);
     }
-    totalEmissiveRadiance += rim * pow(1.0 - max(0.0, dot(normal, eye)), 3.0);
+    float edge = 1.0 - max(0.0, dot(normal, eye));
+    totalEmissiveRadiance += lit + rim * (edge * edge * edge);
   }`;

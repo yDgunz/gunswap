@@ -1,6 +1,6 @@
 import {
   BufferGeometry, Color, Float32BufferAttribute, Group, Line, LineLoop, Matrix4, Mesh, PlaneGeometry, Vector3,
-  type LineBasicMaterial, type MeshStandardMaterial,
+  type LineBasicMaterial, type MeshLambertMaterial,
 } from 'three';
 import { createPropPose, type Bounce, type Pattern } from '../core';
 import type { Materials } from './materials';
@@ -44,7 +44,7 @@ const BRIGHTEST = 6;
 
 /** The squares that props bounce off. Those with a note have its colour, and light up when they are hit. */
 export class SurfaceMeshes extends Group {
-  private readonly panels: { material: MeshStandardMaterial; hits: Bounce[] }[] = [];
+  private readonly panels: { material: MeshLambertMaterial; hits: Bounce[] }[] = [];
 
   constructor(private readonly pattern: Pattern, private readonly materials: Materials) {
     super();
@@ -53,7 +53,6 @@ export class SurfaceMeshes extends Group {
       const panel = note === undefined ? undefined : materials.panel(i, noteColor(note));
       if (panel) this.panels.push({ material: panel, hits: bounces.filter((b) => b.surface === i) });
       const square = new Mesh(new PlaneGeometry(size * 2, size * 2), panel ?? materials.surface);
-      square.receiveShadow = true;
       const s = size;
       const edge = new Line(
         new BufferGeometry().setFromPoints(

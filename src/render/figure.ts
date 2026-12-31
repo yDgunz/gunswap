@@ -79,7 +79,6 @@ export class Figure extends Group {
     const frame = pattern.frames[juggler];
     this.body = new SkinnedMesh(sculptureOf('whole'), material);
     this.body.bind(new Skeleton(this.bones, INVERSES), new Matrix4());
-    this.body.castShadow = true;
     this.body.frustumCulled = false;
     this.right = new Vector3().copy(frame.direction({ x: 1, y: 0, z: 0 }) as Vector3);
     this.facing.setFromAxisAngle(UP, (-frame.stance.facing * Math.PI) / 180);

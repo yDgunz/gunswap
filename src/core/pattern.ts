@@ -52,9 +52,11 @@ export interface PropPose {
   axis: Vec3;
   /** 1 while in play, fading to 0 as the prop leaves. */
   presence: number;
+  /** 1 in the air and 0 in a hand, changing just inside each end of a carry. */
+  loose: number;
 }
 
-export const createPropPose = (): PropPose => ({ position: vec(), axis: vec(0, 1, 0), presence: 1 });
+export const createPropPose = (): PropPose => ({ position: vec(), axis: vec(0, 1, 0), presence: 1, loose: 1 });
 export const createHandPose = (): HandPose => ({
   position: vec(),
   palm: vec(0, 1, 0),
@@ -73,6 +75,8 @@ const MIN_EMPTY = 0.25;
 const WRIST_TURN = 1.5;
 /** Short enough for the turn of a prop to be steady, in seconds. */
 const INSTANT = 1e-4;
+/** How long a prop takes to be fully in a hand, or out of it, in seconds. */
+const TAKE = 0.07;
 /** Gap between props thrown together, as a multiple of their radius. */
 const MULTIPLEX_GAP = 2.4;
 
@@ -280,7 +284,7 @@ function sampleOrbit(out: PropPose, { start, duration, segments }: Orbit, time: 
     if (segments[mid].start <= t) lo = mid;
     else hi = mid - 1;
   }
-  out.presence = 1;
+  out.presence = out.loose = 1;
   segments[lo].sampleInto(out, t);
 }
 
@@ -602,6 +606,7 @@ class Compiler {
       end,
       sampleInto(out, time) {
         const blend = smoothstep(clamp((time - start) / (end - start), 0, 1));
+        out.loose = smoothstep(clamp(1 - Math.min(time - start, end - time) / TAKE, 0, 1));
         hand.positionInto(out.position, time);
         out.position.x += offsetIn.x + (offsetOut.x - offsetIn.x) * blend;
         out.position.z += offsetIn.z + (offsetOut.z - offsetIn.z) * blend;

@@ -1,9 +1,8 @@
 import {
-  Box3, Color, DirectionalLight, Group, HemisphereLight, LineLoop, Mesh, PCFShadowMap, PerspectiveCamera,
-  PlaneGeometry, Scene, Spherical, Vector3, PMREMGenerator, WebGLRenderer, type Texture,
+  Box3, Color, DirectionalLight, Group, HemisphereLight, LineLoop, Mesh, PerspectiveCamera, PlaneGeometry, Scene,
+  Spherical, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createPropPose, type Pattern, type Vec3 } from '../core';
 import { Figure } from './figure';
 import { Floor } from './floor';
@@ -12,6 +11,7 @@ import { Materials } from './materials';
 import { PropMeshes } from './propMeshes';
 import { PathLines, SurfaceMeshes } from './scenery';
 import { sculptAhead } from './sculptures';
+import { Shadows } from './shadows';
 import { spaceOf } from './space';
 import { colorsOf, pathColor, SCENE_THEMES, type Palette, type SceneTheme } from './theme';
 import { LightTrails } from './lightTrails';
@@ -123,8 +123,6 @@ export class Stage {
   private readonly sky = new HemisphereLight('#ffffff', '#c4c9d4');
   /** Shines from the camera, so that whatever side is on view is evenly lit. */
   private readonly fill = new DirectionalLight('#ffffff');
-  /** A softly lit room for shiny things to reflect. */
-  private readonly room: Texture;
   private readonly materials = new Materials();
   private readonly floor = new Floor(this.materials.lamps);
   private quality = 0;
@@ -138,6 +136,7 @@ export class Stage {
   private trails?: Trails | LightTrails;
   private paths?: PathLines;
   private surfaces?: SurfaceMeshes;
+  private shadows?: Shadows;
   private figures: Figure[] = [];
   private readonly pose = createPropPose();
 
@@ -160,18 +159,8 @@ export class Stage {
   constructor(private readonly canvas: HTMLCanvasElement, private readonly clearArea: HTMLElement, look: Look) {
     this.look = look;
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = PCFShadowMap;
-
-    this.sun.shadow.mapSize.set(1024, 1024);
-    this.sun.shadow.radius = 5;
-    this.sun.shadow.bias = -0.0005;
-    this.sun.shadow.normalBias = 0.01;
-    this.scene.add(this.sun, this.sun.target, this.sky, this.fill, this.fill.target, this.floor);
-    const generator = new PMREMGenerator(this.renderer);
-    this.room = generator.fromScene(new RoomEnvironment(), 0.04).texture;
-    generator.dispose();
-    this.scene.environment = this.room;
+    this.sun.position.set(-0.16, 1, -0.24);
+    this.scene.add(this.sun, this.sky, this.fill, this.fill.target, this.floor);
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
@@ -294,7 +283,6 @@ export class Stage {
     this.materials.dispose();
     this.sun.dispose();
     this.fill.dispose();
-    this.room.dispose();
     this.floor.dispose();
     this.renderer.dispose();
   }
@@ -395,15 +383,19 @@ export class Stage {
     const { pattern, time, pose } = this;
     if (pattern?.isRoutine && !this.isWarm) this.warmUp(pattern);
     if (pattern && this.props) {
+      const floor = this.framing?.floorAt(time) ?? this.floorHeight;
+      this.shadows?.start(time, floor);
       for (let i = 0; i < pattern.props.length; i++) {
         pattern.sampleProp(pose, i, time);
         this.props.setPose(i, pose);
+        this.shadows?.setPose(i, pose);
       }
       for (const figure of this.figures) figure.update(time);
       this.surfaces?.update(time);
       this.trails?.update(time, this.camera.position);
-      this.materials.lamps.update(pattern, time);
-      this.floor.update(time, this.framing?.floorAt(time) ?? this.floorHeight);
+      this.camera.updateMatrixWorld();
+      this.materials.lamps.update(pattern, time, this.camera);
+      this.floor.update(time, floor);
     }
     this.fill.position.copy(this.camera.position);
     this.fill.target.position.copy(this.controls.target);
@@ -423,17 +415,16 @@ export class Stage {
     this.sun.intensity = 1.1 * theme.daylight;
     this.fill.intensity = 0.6 * theme.daylight;
     this.sky.intensity = 1.1 * theme.daylight;
-    this.scene.environmentIntensity = 0.3 * theme.daylight;
   }
 
   private clear(): void {
-    for (const part of [this.props, this.trails, this.paths, this.surfaces]) {
+    for (const part of [this.props, this.trails, this.paths, this.surfaces, this.shadows]) {
       if (part) this.scene.remove(part);
       part?.dispose();
     }
     this.scene.remove(...this.figures);
     for (const figure of this.figures) figure.dispose();
-    this.props = this.trails = this.paths = this.surfaces = undefined;
+    this.props = this.trails = this.paths = this.surfaces = this.shadows = undefined;
     this.figures = [];
   }
 
@@ -445,7 +436,7 @@ export class Stage {
     const colors = colorsOf(pattern, look.palette, this.cue?.tints);
     this.props = new PropMeshes(pattern, colors, materials, look.glow);
     this.surfaces = new SurfaceMeshes(pattern, materials);
-    this.sun.castShadow = !look.glow;
+    if (theme.shadow) this.shadows = new Shadows(pattern, look.figure, theme.shadow);
     materials.lamps.setColors(look.glow ? colors : []);
     const size = this.bounds.getSize(new Vector3());
     this.floor.setPattern(pattern, colors, this.bounds.getCenter(new Vector3()), Math.max(1, size.x, size.z), look.glow);
@@ -459,7 +450,7 @@ export class Stage {
       this.paths = new PathLines(pattern, colorOf, materials.path);
     }
     this.figures = this.figuresOf(pattern);
-    for (const part of [this.surfaces, this.props, this.trails, this.paths, ...this.figures])
+    for (const part of [this.surfaces, this.shadows, this.props, this.trails, this.paths, ...this.figures])
       if (part) this.scene.add(part);
     this.showBodies();
   }
@@ -470,24 +461,12 @@ export class Stage {
     return pattern.frames.map((_, j) => new Figure(pattern, j, pattern.isRoutine && j > 0 ? visitor : figure));
   }
 
-  /** Makes room for the pattern, and points the light at it. */
+  /** Makes room for the pattern. */
   private measure(pattern: Pattern): void {
-    const { bounds } = this;
     const space = spaceOf(pattern);
-    bounds.copy(space.bounds);
+    this.bounds.copy(space.bounds);
     this.floorHeight = space.floor;
     this.framing = space.framing;
-
-    const center = bounds.getCenter(new Vector3());
-    const reach = bounds.getSize(new Vector3()).length() / 2 + 0.3;
-    this.sun.target.position.copy(center);
-    this.sun.position.copy(center).add(new Vector3(-0.16, 1, -0.24).multiplyScalar(reach + 4));
-    const { camera } = this.sun.shadow;
-    camera.left = camera.bottom = -reach;
-    camera.right = camera.top = reach;
-    camera.near = 0.5;
-    camera.far = reach * 2 + center.y + 6;
-    camera.updateProjectionMatrix();
   }
 
   /** Puts the camera where the whole pattern is in view. */

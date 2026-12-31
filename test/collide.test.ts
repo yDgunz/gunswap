@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_SPEC, findCollisions, Pattern, touch, type PatternSpec, type PropKind, type Vec3 } from '../src/core';
 import { normalize, vec } from '../src/core/vec3';
 
-const at = (x: number, y: number, z: number, axis: Vec3) => ({ position: vec(x, y, z), axis: normalize(axis), presence: 1 });
+const at = (x: number, y: number, z: number, axis: Vec3) => ({ position: vec(x, y, z), axis: normalize(axis), presence: 1, loose: 1 });
 const [X, Y] = [vec(1, 0, 0), vec(0, 1, 0)];
 
 describe('touch', () => {
@@ -35,7 +35,7 @@ describe('findCollisions', () => {
     const p = pattern({ siteswap: '(4x,4x)', path: '(20)' });
     const [first] = findCollisions(p);
     const positions = first.props.map((i) => {
-      const pose = { position: vec(), axis: vec(), presence: 1 };
+      const pose = { position: vec(), axis: vec(), presence: 1, loose: 1 };
       p.sampleProp(pose, i, first.time);
       return pose.position;
     });
@@ -45,7 +45,7 @@ describe('findCollisions', () => {
   it.each<PropKind>(['ball', 'ring', 'club'])('misses nothing that a much closer look finds: %s', (kind) => {
     for (const siteswap of ['(4x,4x)', '(6x,4)*', '75', '966', '[43]23', '51']) {
       const p = pattern({ siteswap, props: [kind], path: '(20)(5)' });
-      const poses = p.props.map(() => ({ position: vec(), axis: vec(), presence: 1 }));
+      const poses = p.props.map(() => ({ position: vec(), axis: vec(), presence: 1, loose: 1 }));
       const pairs = new Set<string>();
       for (let t = 0; t < p.period; t += 0.0004) {
         poses.forEach((pose, i) => p.sampleProp(pose, i, t));

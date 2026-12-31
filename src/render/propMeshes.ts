@@ -14,7 +14,7 @@ const PARTS: Record<PropKind, { geometry: BufferGeometry; tinted: boolean }[]> =
   club: [
     {
       geometry: lathe(
-        [[0.013, -0.09], [0.021, -0.02], [0.034, 0.06], [0.043, 0.13], [0.044, 0.165], [0.038, 0.2], [0.025, 0.232], [0.02, 0.245], [0, 0.247]],
+        [[0.013, -0.09], [0.021, -0.02], [0.034, 0.06], [0.043, 0.13], [0.044, 0.165], [0.0385, 0.2], [0.0285, 0.228], [0.021, 0.2405], [0.012, 0.2475], [0, 0.25]],
         24,
         true,
       ),
@@ -55,7 +55,6 @@ export class PropMeshes extends Group {
       const count = pattern.props.filter((p) => p.kind === kind).length;
       const parts = PARTS[kind].map(({ geometry, tinted }) => {
         const mesh = new InstancedMesh(geometry, tinted ? body : materials.handle, count);
-        mesh.castShadow = true;
         mesh.frustumCulled = false;
         mesh.userData.tinted = tinted;
         return mesh;

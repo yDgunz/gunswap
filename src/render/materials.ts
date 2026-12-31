@@ -1,15 +1,12 @@
 import {
-  DoubleSide, LineBasicMaterial, MeshBasicMaterial, MeshLambertMaterial, MeshPhysicalMaterial, MeshStandardMaterial,
-  ShaderMaterial,
+  DoubleSide, LineBasicMaterial, MeshBasicMaterial, MeshLambertMaterial, ShaderMaterial,
 } from 'three';
 import { EXPOSE, Lamps } from './lamps';
 import type { SceneTheme } from './theme';
 
 const EDGE_OPACITY = 0.5;
 
-/** Props that are lights: white-hot in the middle, and their own colour towards the edge. */
-const LAMP = {
-  vertexShader: /* glsl */ `
+const prop = /* glsl */ `
     varying vec3 vTint;
     varying vec3 vNormal;
     varying vec3 vEye;
@@ -19,7 +16,11 @@ const LAMP = {
       vNormal = normalMatrix * mat3(instanceMatrix) * normal;
       vEye = -at.xyz;
       gl_Position = projectionMatrix * at;
-    }`,
+    }`;
+
+/** Props that are lights: white-hot in the middle, and their own colour towards the edge. */
+const LAMP = {
+  vertexShader: prop,
   fragmentShader: /* glsl */ `
     varying vec3 vTint;
     varying vec3 vNormal;
@@ -27,7 +28,30 @@ const LAMP = {
     ${EXPOSE}
     void main() {
       float facing = abs(dot(normalize(vNormal), normalize(vEye)));
-      gl_FragColor = vec4(expose(vTint * (1.0 + 1.3 * facing) + vec3(0.6) * pow(facing, 5.0)), 1.0);
+      gl_FragColor = vec4(expose(vTint * (1.0 + 1.3 * facing) + vec3(0.5) * facing * facing * facing * facing), 1.0);
+      #include <colorspace_fragment>
+    }`,
+};
+
+/** Props by day: satin, and lit softly from above. */
+const SATIN = {
+  vertexShader: prop,
+  fragmentShader: /* glsl */ `
+    varying vec3 vTint;
+    varying vec3 vNormal;
+    varying vec3 vEye;
+    void main() {
+      vec3 normal = normalize(vNormal);
+      vec3 eye = normalize(vEye);
+      vec3 up = normalize((viewMatrix * vec4(-0.16, 1.0, -0.24, 0.0)).xyz);
+      float facing = max(0.0, dot(normal, eye));
+      float above = dot(normal, up) * 0.5 + 0.5;
+      float shine = max(0.0, dot(normal, normalize(up + eye)));
+      shine *= shine * shine;
+      shine *= shine * shine;
+      float edge = 1.0 - facing;
+      vec3 color = vTint * (0.32 + 0.62 * above + 0.12 * facing) + 0.16 * shine * shine + 0.1 * edge * edge * edge * above;
+      gl_FragColor = vec4(color, 1.0);
       #include <colorspace_fragment>
     }`,
 };
@@ -39,11 +63,10 @@ const LAMP = {
 export class Materials {
   /** The light that props give off, which falls on jugglers and handles. */
   readonly lamps = new Lamps();
-  /** White, for each instance to tint. Lacquered. */
-  readonly prop = new MeshPhysicalMaterial({ roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.12 });
+  readonly prop = new ShaderMaterial(SATIN);
   /** For props that are lights themselves. */
   readonly lamp = new ShaderMaterial(LAMP);
-  readonly handle = this.lamps.light(new MeshStandardMaterial({ roughness: 0.5 }));
+  readonly handle = this.lamps.light(new MeshLambertMaterial());
   readonly figure = this.lamps.light(new MeshLambertMaterial());
   /** For jugglers who come and go. */
   readonly visitor = this.lamps.light(new MeshLambertMaterial({ transparent: true }));
@@ -51,17 +74,15 @@ export class Materials {
     vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide,
   });
   readonly path = new LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55 });
-  readonly surface = new MeshStandardMaterial({
-    roughness: 0.9, transparent: true, side: DoubleSide, depthWrite: false,
-  });
+  readonly surface = new MeshLambertMaterial({ transparent: true, side: DoubleSide, depthWrite: false });
   readonly edge = new LineBasicMaterial({ transparent: true, opacity: EDGE_OPACITY });
 
   /** One for each surface with a note, since they light up separately. Kept for the next pattern. */
-  private readonly panels: MeshStandardMaterial[] = [];
+  private readonly panels: MeshLambertMaterial[] = [];
 
-  panel(index: number, color: string): MeshStandardMaterial {
-    const panel = (this.panels[index] ??= new MeshStandardMaterial({
-      roughness: 0.6, transparent: true, side: DoubleSide, depthWrite: false,
+  panel(index: number, color: string): MeshLambertMaterial {
+    const panel = (this.panels[index] ??= new MeshLambertMaterial({
+      transparent: true, side: DoubleSide, depthWrite: false,
     }));
     panel.color.set(color);
     panel.emissive.set(color);
