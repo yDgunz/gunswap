@@ -355,8 +355,8 @@ class Compiler {
           // The handle is given for the right hand, and points away from the body of the club.
           normalize(vec(-spec.spin.handle[0] * signOf(from.side), -spec.spin.handle[1], -spec.spin.handle[2])),
         )
-      : this.gripDirection(from, shape.thrown);
-    const catchDirection = this.gripDirection(to, shape.caught);
+      : this.endDirection(from, kind, 'thrown');
+    const catchDirection = this.endDirection(to, kind, 'caught');
 
     const release = this.inHand(toss, this.world(from, from.path.carry.at(-1)!));
     const arrival = this.inHand(next, this.world(to, to.path.carry[0]));
@@ -367,7 +367,11 @@ class Compiler {
     const right = this.right(from);
     if (kind !== 'club')
       return { flight, axis: ringTurn(right, this.right(to)), tossRate: 0, catchRate: 0 };
-    const spin = new Spin(tossDirection, catchDirection, right, spec.spin?.turns ?? defaultTurns(spec));
+    // Clubs keep to the plane they are thrown in, so if a path says where they point, spin them along that way.
+    const forwards = add(tossDirection, catchDirection);
+    const across = vec(-forwards.z, 0, forwards.x);
+    const isAimed = (aimAt(from, 'thrown') || aimAt(to, 'caught')) && Math.hypot(across.x, across.z) > 0.2;
+    const spin = new Spin(tossDirection, catchDirection, isAimed ? normalize(across) : right, spec.spin?.turns ?? defaultTurns(spec));
     return {
       flight,
       axis: spin,
@@ -379,14 +383,15 @@ class Compiler {
   /** Up out of sight, and later down again into another hand. Both take as long as falling does. */
   private awayAndBack(toss: Toss): Leg {
     const { from, next } = toss;
-    const shape = PROP_SHAPES[this.kindOf.get(toss)!];
+    const kind = this.kindOf.get(toss)!;
+    const shape = PROP_SHAPES[kind];
     const duration = Math.min(Math.sqrt((2 * SKY) / GRAVITY), toss.beats * this.spec.beat * 0.4);
-    const half = (visit: Visit, hand: Vec3, angle: number, up: boolean): Leg => {
+    const half = (visit: Visit, hand: Vec3, which: 'thrown' | 'caught', up: boolean): Leg => {
       const right = this.right(visit);
-      const grip = this.gripDirection(visit, angle);
+      const grip = this.endDirection(visit, kind, which);
       const near = addScaled(hand, grip, shape.grip);
       const far = add(near, addScaled(vec(0, SKY, 0), right, signOf(visit.side) * 0.25));
-      const spin = this.kindOf.get(toss) === 'club' ? new Spin(grip, grip, right, 1) : undefined;
+      const spin = kind === 'club' ? new Spin(grip, grip, right, 1) : undefined;
       const rate = spin?.rate(duration, right) ?? 0;
       return {
         flight: up ? Flight.direct(near, far, duration) : Flight.direct(far, near, duration),
@@ -397,8 +402,8 @@ class Compiler {
     };
     const to = next.from;
     return {
-      ...half(from, this.inHand(toss, this.world(from, from.path.carry.at(-1)!)), shape.thrown, true),
-      back: half(to, this.inHand(next, this.world(to, to.path.carry[0])), shape.caught, false),
+      ...half(from, this.inHand(toss, this.world(from, from.path.carry.at(-1)!)), 'thrown', true),
+      back: half(to, this.inHand(next, this.world(to, to.path.carry[0])), 'caught', false),
     };
   }
 
@@ -539,12 +544,15 @@ class Compiler {
       const m = Math.hypot(out.x, out.y, out.z) || 1;
       setInto(out, out.x / m, out.y / m, out.z / m);
     };
-    return kind === 'club' && from.path.aims.some(Boolean) ? this.flourish(from, plain, start) : plain;
+    const isAimed = from.path.aims.some(Boolean) || aimAt(before.from, 'thrown') || aimAt(toss.next.from, 'caught');
+    return kind === 'club' && isAimed ? this.flourish(toss, plain, start) : plain;
   }
 
   /** The way a club leans when its path says where to point it, between its usual catch and throw. */
-  private flourish(visit: Visit, plain: Lean, start: number): Lean {
-    const { aims } = visit.path;
+  private flourish(toss: Toss, plain: Lean, start: number): Lean {
+    const visit = toss.from;
+    const before = this.previous.get(toss)!;
+    const aims = visit.path.aims.length > 1 ? visit.path.aims : [visit.path.aims[0], visit.path.aims[0]];
     const last = aims.length - 1;
     // One that stays in the hand is still for the rest of its time there, as the hand is.
     const end = start + this.dwells.get(visit)! * this.spec.beat;
@@ -555,21 +563,23 @@ class Compiler {
     };
     const points = aims.flatMap((aim, i) => {
       const time = start + ((end - start) * i) / last;
-      if (i === 0 || i === last) return [{ time, position: at(time) }];
-      return aim ? [{ time, position: this.frames[visit.juggler].direction(vec(aim.x * signOf(visit.side), aim.y, aim.z)) }] : [];
+      // One that isn't in flight before or after rests as it usually does.
+      const isStill = (i === 0 && before.spec.held) || (i === last && toss.spec.held);
+      if (aim && !isStill) return [{ time, position: this.aimed(visit, aim) }];
+      return i === 0 || i === last ? [{ time, position: at(time) }] : [];
     });
     const between = (a: Vec3, b: Vec3, seconds: number) => scale(sub(b, a), 1 / seconds);
     const knots = points.map((p, i): Knot => ({
       ...p,
       // Meet the spin of the flights, and otherwise head from one direction towards the next.
       velocity:
-        i === 0 ? between(p.position, at(start + INSTANT), INSTANT)
-        : i === points.length - 1 ? between(at(end - INSTANT), p.position, INSTANT)
+        i === 0 ? (before.spec.held ? vec() : turning(this.arrival(before), 1))
+        : i === points.length - 1 ? (toss.spec.held ? vec() : turning(this.legs.get(toss)!, 0))
         : between(points[i - 1].position, points[i + 1].position, points[i + 1].time - points[i - 1].time),
     }));
     return (out, time) => {
       let i = 1;
-      if (time >= end) return plain(out, time);
+      if (toss.spec.held && time >= end) return plain(out, time);
       while (i < knots.length - 1 && knots[i].time < time) i++;
       hermiteInto(out, knots[i - 1], knots[i], time);
       const l = Math.hypot(out.x, out.y, out.z) || 1;
@@ -623,11 +633,34 @@ class Compiler {
     return this.frames[visit.juggler].direction(vec(1, 0, 0));
   }
 
+  /** Which way a prop points as it is caught or thrown. */
+  private endDirection(visit: Visit, kind: PropKind, which: 'thrown' | 'caught'): Vec3 {
+    const aim = kind === 'club' && aimAt(visit, which);
+    return aim ? this.aimed(visit, aim) : this.gripDirection(visit, PROP_SHAPES[kind][which]);
+  }
+
+  /** A direction from a hand path in world space. */
+  private aimed(visit: Visit, aim: Vec3): Vec3 {
+    return this.frames[visit.juggler].direction(vec(aim.x * signOf(visit.side), aim.y, aim.z));
+  }
+
   private gripDirection(visit: Visit, angle: number): Vec3 {
     const direction = vec();
     gripDirectionInto(direction, angle, signOf(visit.side));
     return this.frames[visit.juggler].direction(normalize(direction));
   }
+}
+
+/** Which way a hand path says to point a club as it is caught or thrown, if it does. */
+const aimAt = ({ path }: Visit, which: 'thrown' | 'caught'): Vec3 | undefined => path.aims.at(which === 'thrown' ? -1 : 0);
+
+/** How fast the direction of a prop changes as it leaves a hand, at 0, or reaches one, at 1. */
+function turning({ axis, flight }: Leg, end: 0 | 1): Vec3 {
+  const [a, b] = [vec(), vec()];
+  const part = INSTANT / flight.duration;
+  axis.sampleInto(a, end - end * part);
+  axis.sampleInto(b, end + (1 - end) * part);
+  return scale(sub(b, a), 1 / INSTANT);
 }
 
 const flightSegment = (leg: Leg, start: number): Segment => ({

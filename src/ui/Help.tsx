@@ -24,7 +24,7 @@ const PATHS: [string, string][] = [
   ['(30)(10).(10)(30)', 'Take turns between two paths.'],
   ['(30)(10)*8', 'The same path for 8 throws.'],
   ['(30)(10)e(20,-10)', 'After e, where the empty hand goes.'],
-  ['(30)(28,32){0,1,0}(10)', 'Point a club on the way: out, up and back. Here it’s straight up.'],
+  ['(30)(28,32){0,1,0}(10)', 'Point a club on the way: out, up and back. Here it’s straight up. On the first point, it’s how the club lands.'],
   ['(30)(10)|(10)(30)', 'A path for each juggler.'],
 ];
 

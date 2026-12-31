@@ -62,17 +62,18 @@ it('chops over the club that the other hand throws, from out to the side', () =>
   };
   const chopped = heldBy('right', period + 0.1 * beat);
   const thrown = heldBy('left', period + (dwell - 1.05) * beat);
-  let widest = 0;
+  // It is already pointing out as it lands, and nearly level.
+  const landing = poseAt(pattern, chopped, period).axis;
+  expect(landing.x).toBeGreaterThan(0.9);
+  expect(Math.abs(landing.y)).toBeLessThan(0.4);
   const passes: number[] = [];
   let side = 1;
   for (let t = 0; t < dwell * beat; t += 0.002) {
     const [a, b] = [poseAt(pattern, chopped, period + t), poseAt(pattern, thrown, period + t)];
-    widest = Math.max(widest, a.axis.x);
     if (t < (dwell - 1) * beat || Math.sign(a.position.x - b.position.x) === side) continue;
     side = -side;
     passes.push(a.position.y - b.position.y);
   }
-  expect(widest).toBeGreaterThan(0.8);
   expect(passes).toHaveLength(1);
   expect(passes[0]).toBeGreaterThan(0.2);
 });

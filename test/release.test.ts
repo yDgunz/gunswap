@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createHandPose, createPropPose, DEFAULT_SPEC, Pattern, SURFACE_PRESETS, type PatternSpec, type PropKind, type Vec3 } from '../src/core';
+import { createHandPose, createPropPose, DEFAULT_SPEC, FLOURISHES, Pattern, SURFACE_PRESETS, type PatternSpec, type PropKind, type Vec3 } from '../src/core';
 
 /** Speed of something either side of a moment. */
 function speeds(sample: (time: number) => Vec3, time: number): [Vec3, Vec3] {
@@ -16,6 +16,7 @@ describe('letting go', () => {
   const cases: [string, Partial<PatternSpec>][] = (['ball', 'club', 'ring'] as PropKind[]).flatMap((kind) =>
     ['3', '531', '441', '7', '(4,2x)(2x,4)'].map((siteswap): [string, Partial<PatternSpec>] => [`${siteswap} with a ${kind}`, { siteswap, props: [kind] }]),
   );
+  cases.push(['chops', { siteswap: '3', props: ['club'], ...FLOURISHES.chops }]);
   cases.push(['a bounce', { siteswap: '5B', surfaces: SURFACE_PRESETS.floor }]);
 
   it.each(cases)('happens at the speed of the throw: %s', (_, spec) => {

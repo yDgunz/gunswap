@@ -28,8 +28,7 @@ export function parseHandPaths(text: string): HandPath[][] {
       const [held, free] = [parsePoints(carry), parsePoints(empty)];
       if (held.points.length === 0)
         throw new PatternError('A hand path looks like (30)(10), from catch to throw in cm');
-      if (held.aims[0] || held.aims.at(-1) || free.aims.some(Boolean))
-        throw new PatternError('A club can only be pointed in between its catch and its throw');
+      if (free.aims.some(Boolean)) throw new PatternError('An empty hand has no club to point');
       const result = { carry: held.points, aims: held.aims, empty: free.points };
       return new Array<HandPath>(Number(times)).fill(result);
     }),

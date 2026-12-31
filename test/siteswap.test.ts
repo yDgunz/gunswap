@@ -98,7 +98,7 @@ describe('parseHandPaths', () => {
     expect(second.aims).toEqual([undefined, undefined]);
   });
 
-  it.each(['(1){0,1,0}(2)', '(1)(2){0,1,0}', '(1)(2){0,1}(3)', '(1)(2){0,0,0}(3)', '(1)(2)e(3){0,1,0}', '{0,1,0}(1)', '', '30', '(a)', '(1,2,3,4)', '(10).', '(1,)'])('rejects %j', (text) =>
+  it.each(['(1)(2){0,1}(3)', '(1)(2){0,0,0}(3)', '(1)(2)e(3){0,1,0}', '{0,1,0}(1)', '', '30', '(a)', '(1,2,3,4)', '(10).', '(1,)'])('rejects %j', (text) =>
     expect(() => parseHandPaths(text)).toThrow(expect.objectContaining({ name: 'PatternError' })),
   );
 });

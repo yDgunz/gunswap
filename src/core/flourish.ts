@@ -7,15 +7,18 @@ export interface Flourish {
 }
 
 /**
- * Ways to carry a club that turn it as well as moving it, as hand paths. They all leave
- * the usual catch and throw alone, so any of them can take the place of an ordinary path.
+ * Ways to carry a club that turn it as well as moving it, as hand paths.
+ * Any of them can take the place of an ordinary one.
  */
 export const FLOURISHES: Record<'chops' | 'tomahawks' | 'low swings' | 'fans' | 'wipers', Flourish> = {
   /**
-   * Held out to the side, then slashed down over the club that the other hand has just thrown.
-   * That has to be thrown late, while this one is up in the way.
+   * Caught pointing out to the side, then slashed down over the club that the other hand has just thrown.
+   * That has to be thrown late, while this one is up in the way, and angled so that it lands pointing out too.
    */
-  chops: { path: '(30,8)(40,26,-2){10,4,-3}(0,28,-4){-3,7,-6}(-4,-10,-10){-4,-1,-7}(-6,-4,-10)', dwell: 1.5 },
+  chops: {
+    path: '(36,8,2){9,2,-1}(34,28,-2){6,4,-4}(-2,24,0){-1,8,-6}(-16,-8,-10){-6,0,-7}(4,-2,-10){-2,3,-7}',
+    dwell: 1.6,
+  },
   /** Tipped back over the shoulder. */
   tomahawks: { path: '(36,20)(32,36){4,8,6}(14,8)' },
   /** Hanging down from a straight arm. */
