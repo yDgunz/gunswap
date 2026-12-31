@@ -29,9 +29,9 @@ const flourish = { ...clubs, beat: 0.3 };
 
 /** Chops, and then two of everything else. Clubs are held for longer around the chops, and led in and out of them. */
 const medley = [
-  `${chops.path}*4.(42,0,0)(-4,8,-6){-3,4,-7}.(30,0,6)(4,8,-6).(30)(10)*2`,
+  `${chops.path}*4.(26,8,6)(10,8,-12).(30,0,6)(-4,-6,6){2,4,-7}.(30)(10)*2`,
   ...[tomahawks, FLOURISHES['low swings'], fans, wipers].map(({ path }) => `${path}*2.(30)(10)*2`),
-  '(30,0,6)(16,0,-6).(42,0,6)(-10,-6){2,4,-7}',
+  '(40,8,6)(-2,8,-4).(28,-6)(10,-10,8){3,4,-7}',
 ].join('.');
 
 export const EXAMPLES: ExampleGroup[] = [
@@ -94,12 +94,12 @@ export const EXAMPLES: ExampleGroup[] = [
     name: 'Club tricks',
     examples: [
       example('Chops', '3', { ...flourish, ...chops }),
-      example('Chop on one side', '3', { ...flourish, ...chops, path: `${chops.path}.(30)(-10,-6,6)` }),
+      example('Chop on one side', '3', { ...flourish, ...chops, path: `${chops.path}.(34,8)(-20,-10,8)` }),
       example('Tomahawks', '3', { ...flourish, ...tomahawks }),
       example('Low swings', '3', { ...flourish, ...FLOURISHES['low swings'] }),
       example('Fans', '3', { ...flourish, ...fans }),
       example('Wipers', '3', { ...flourish, ...wipers }),
-      { ...example('Medley', `${'3D{1.6}'.repeat(4)}${'3'.repeat(22)}`, { ...flourish, path: medley }), detail: '3' },
+      { ...example('Medley', `${'3D{1.5}'.repeat(4)}${'3'.repeat(22)}`, { ...flourish, path: medley }), detail: '3' },
       example('Four club chops', '4', { ...flourish, ...chops }),
       example('Five club chops', '5', { ...flourish, ...chops }),
     ],

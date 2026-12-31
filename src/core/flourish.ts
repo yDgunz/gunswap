@@ -14,10 +14,11 @@ export const FLOURISHES: Record<'chops' | 'tomahawks' | 'low swings' | 'fans' | 
   /**
    * Caught pointing out to the side, then slashed down over the club that the other hand has just thrown.
    * That has to be thrown late, while this one is up in the way, and angled so that it lands pointing out too.
+   * The hand throws from where the chop ends, without coming back.
    */
   chops: {
-    path: '(36,8,2){9,2,-1}(34,28,-2){6,4,-4}(-2,24,0){-1,8,-6}(-16,-8,-10){-6,0,-7}(4,-2,-10){-2,3,-7}',
-    dwell: 1.6,
+    path: '(38,18,-2){10,2,-2}(32,36,-2){10,7,-3}(12,20,-10){-2,6,-6}(-8,-8,-14){-5,1,-7}(-16,-2,-14){-4,2,-7}',
+    dwell: 1.5,
   },
   /** Tipped back over the shoulder. */
   tomahawks: { path: '(36,20)(32,36){4,8,6}(14,8)' },
