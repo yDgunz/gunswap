@@ -20,14 +20,14 @@ export const FLOURISHES: Record<'chops' | 'tomahawks' | 'low swings' | 'fans' | 
     path: '(38,18,-2){10,2,-2}(32,36,-2){10,7,-3}(12,20,-10){-2,6,-6}(-8,-8,-14){-5,1,-7}(-16,-2,-14){-4,2,-7}',
     dwell: 1.5,
   },
-  /** Tipped back over the shoulder. */
-  tomahawks: { path: '(36,20)(32,36){4,8,6}(14,8)' },
-  /** Hanging down from a straight arm. */
-  'low swings': { path: '(36)(30,-22,6){0,-6,-9}(8)' },
-  /** Out to the side. */
-  fans: { path: '(32)(46,10){10,4,-3}(6)' },
-  /** Tipped across the front of the body. */
-  wipers: { path: '(40)(24,2){-9,7,-3}(8,0,-4)' },
+  /** Tipped back over the shoulder, then thrown forwards from beside the head. */
+  tomahawks: { path: '(34,30,-4){1,9,-2}(24,30,-4){3,7,6}(12,38,-26){1,9,-4}', dwell: 1 },
+  /** Caught low and level, to hang from a straight arm and swing on through into the throw. */
+  'low swings': { path: '(28,-10,6){1,0,-7}(14,-24,10){1,-7,-6}(6,-8,-10){0,2,-7}', dwell: 1 },
+  /** Opened outwards from the wrist, and thrown while pointing out. */
+  fans: { path: '(36,16,-16){-3,8,-1}(34,6,-4){2,5,-2}(32,20,4){5,5,1}' },
+  /** The other way: caught pointing out, and wiped inwards across the body. */
+  wipers: { path: '(38,10,2){5,2,-5}(32,2,-2){0,9,-1}(14,12,-6){-4,4,0}' },
 };
 
 /** What is done with throws that are too low for a flourish that takes a while. */

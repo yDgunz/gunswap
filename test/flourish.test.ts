@@ -78,17 +78,21 @@ it('chops over the club that the other hand throws, from out to the side', () =>
   expect(passes[0]).toBeGreaterThan(0.2);
 });
 
-it('throws from where a chop ends, without coming back', () => {
-  const pattern = new Pattern({ ...club, siteswap: '3', ...FLOURISHES.chops });
+it.each(Object.entries(FLOURISHES))('carries %s one way, without coming back', (_, flourish) => {
+  const pattern = new Pattern({ ...club, siteswap: '3', ...flourish });
   const hand = createHandPose();
   const end = pattern.spec.dwell * pattern.spec.beat;
   let furthest = Infinity;
-  for (let t = end / 2; t <= end; t += 0.002) {
+  for (let t = 0; t <= end; t += 0.002) {
     pattern.sampleHand(hand, 0, 'right', t);
-    expect(hand.position.x).toBeLessThan(furthest + 0.005);
+    // Hands give a little with a catch.
+    expect(hand.position.x).toBeLessThan(furthest + 0.01);
     furthest = Math.min(furthest, hand.position.x);
   }
-  expect(furthest).toBeLessThan(-0.1);
+  // It is caught ready for the trick, and thrown from it.
+  const { aims } = parseHandPaths(flourish.path)[0][0];
+  expect(aims[0]).toBeDefined();
+  expect(aims.at(-1)).toBeDefined();
 });
 
 it('leaves low throws alone if there is no time for more', () => {

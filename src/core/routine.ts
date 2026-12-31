@@ -270,15 +270,15 @@ class Composer {
     return false;
   }
 
-  /** In any order, except that flourishes take turns with ordinary hand paths. The most demanding is tried first until it's been done. */
+  /** In any order, except that flourishes take turns with ordinary hand paths. The one held for longest is tried first until it's been done. */
   private varied(paths: readonly Path[]): Path[] {
     const mixed = shuffled(paths, this.random);
     const flourishes = mixed.filter((p) => CLUB_PATHS.includes(p));
     if (flourishes.length === 0) return mixed;
     const others = mixed.filter((p) => !CLUB_PATHS.includes(p));
-    const demanding = flourishes.findIndex(([, , dwell]) => dwell);
-    const isDue = demanding >= 0 && !this.captions.some((c) => c.note === flourishes[demanding][1]);
-    if (isDue) flourishes.unshift(...flourishes.splice(demanding, 1));
+    const demanding = flourishes.reduce((a, b) => ((b[2] ?? 0) > (a[2] ?? 0) ? b : a));
+    const isDue = !!demanding[2] && !this.captions.some((c) => c.note === demanding[1]);
+    if (isDue) flourishes.unshift(...flourishes.splice(flourishes.indexOf(demanding), 1));
     const turns = isDue || this.random() < 0.5 ? [flourishes, others] : [others, flourishes];
     return mixed.flatMap((_, i) => turns.flatMap((t) => t.slice(i, i + 1)));
   }

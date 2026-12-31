@@ -23,16 +23,22 @@ const lift = { beat: 0.3, path: '(30)(22)', surfaces: SURFACE_PRESETS.floor };
 const force = { beat: 0.26, path: '(30)(15)', surfaces: SURFACE_PRESETS.floor };
 const clubs = { props: ['club' as const], beat: 0.28 };
 
-const { chops, tomahawks, fans, wipers } = FLOURISHES;
+const { chops, tomahawks, 'low swings': lowSwings, fans, wipers } = FLOURISHES;
 /** Slow enough to see what the club is doing. */
 const flourish = { ...clubs, beat: 0.3 };
 
-/** Chops, and then two of everything else. Clubs are held for longer around the chops, and led in and out of them. */
-const medley = [
-  `${chops.path}*4.(26,8,6)(10,8,-12).(30,0,6)(-4,-6,6){2,4,-7}.(30)(10)*2`,
-  ...[tomahawks, FLOURISHES['low swings'], fans, wipers].map(({ path }) => `${path}*2.(30)(10)*2`),
-  '(40,8,6)(-2,8,-4).(28,-6)(10,-10,8){3,4,-7}',
-].join('.');
+/** Four of each trick, in an order where most of them lead straight into the next, with a pair of throws where they don't. */
+const medley: [path: string, throws: number, dwell?: number][] = [
+  [chops.path, 4, chops.dwell],
+  [lowSwings.path, 4, lowSwings.dwell],
+  [tomahawks.path, 4, tomahawks.dwell],
+  ['(38,16,-12){0,7,-4}(4,8,-6){4,3,-6}', 1],
+  ['(38,8,-12){0,7,-4}(16,2,-12){0,7,-4}', 1],
+  [wipers.path, 4, wipers.dwell],
+  [fans.path, 4, fans.dwell],
+  ['(30,0,-6)(-20,8,-6){4,3,-6}', 1],
+  ['(34,16){0,7,-4}(10,8,-12){0,7,-4}', 1],
+];
 
 export const EXAMPLES: ExampleGroup[] = [
   {
@@ -94,12 +100,18 @@ export const EXAMPLES: ExampleGroup[] = [
     name: 'Club tricks',
     examples: [
       example('Chops', '3', { ...flourish, ...chops }),
-      example('Chop on one side', '3', { ...flourish, ...chops, path: `${chops.path}.(34,8)(-20,-10,8)` }),
+      example('Chop on one side', '3', { ...flourish, ...chops, path: `${chops.path}.(38,8,6){4,3,-6}(-12,-10,-12)` }),
       example('Tomahawks', '3', { ...flourish, ...tomahawks }),
-      example('Low swings', '3', { ...flourish, ...FLOURISHES['low swings'] }),
+      example('Low swings', '3', { ...flourish, ...lowSwings }),
       example('Fans', '3', { ...flourish, ...fans }),
       example('Wipers', '3', { ...flourish, ...wipers }),
-      { ...example('Medley', `${'3D{1.5}'.repeat(4)}${'3'.repeat(22)}`, { ...flourish, path: medley }), detail: '3' },
+      {
+        ...example('Medley', medley.map(([, throws, dwell]) => `3${dwell ? `D{${dwell}}` : ''}`.repeat(throws)).join(''), {
+          ...flourish,
+          path: medley.map(([path, throws]) => `${path}*${throws}`).join('.'),
+        }),
+        detail: '3',
+      },
       example('Four club chops', '4', { ...flourish, ...chops }),
       example('Five club chops', '5', { ...flourish, ...chops }),
     ],
