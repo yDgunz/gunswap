@@ -89,8 +89,8 @@ const LIT_BY_LAMPS = /* glsl */ `
       shine *= shine;
       shine *= shine;
       // Fingers closed around a light let some of it through.
-      float through = max(0.0, 1.0 - 150.0 * apart);
-      lit += lampColor[i] * (facing * (0.021 * facing + 0.026 * shine) / (apart + 0.022) + 0.45 * through * through * through);
+      float through = max(0.0, 1.0 - 95.0 * apart);
+      lit += lampColor[i] * (facing * (0.021 * facing + 0.026 * shine) / (apart + 0.022) + 0.5 * through * through * through);
     }
     float edge = 1.0 - max(0.0, dot(normal, eye));
     totalEmissiveRadiance += lit + rim * (edge * edge * edge);

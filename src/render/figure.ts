@@ -3,7 +3,8 @@ import {
 } from 'three';
 import { createHandPose, solveArm, type HandPose, type Pattern, type Side, type Vec3 } from '../core';
 import { bend, hold } from './grip';
-import { boneOf, BONES, DIGITS, fingerBoneOf, REST, WRIST_BACK } from './sculpt';
+import { gazeInto } from './gaze';
+import { boneOf, BONES, DIGITS, fingerBoneOf, HEAD, NECK, REST, WRIST_BACK } from './sculpt';
 import { sculptureOf } from './sculptures';
 
 const UP = new Vector3(0, 1, 0);
@@ -41,6 +42,7 @@ function jointOf(side: 1 | -1, digit: number, joint: number): Vector3 {
 
 /** For each bone, the way back from where it is modelled. */
 const INVERSES = Array.from({ length: BONES }, () => new Matrix4());
+INVERSES[HEAD].makeTranslation(-NECK.x, -NECK.y, -NECK.z);
 for (const side of ['left', 'right'] as const) {
   const sign = side === 'left' ? -1 : 1;
   const { joints, upper, fore } = RESTS[side];
@@ -73,6 +75,7 @@ export class Figure extends Group {
   private readonly from = new Vector3();
   private readonly turn = new Quaternion();
   private readonly hand = new Quaternion();
+  private readonly gaze = new Quaternion();
 
   constructor(private readonly pattern: Pattern, private readonly juggler: number, private readonly material: Material) {
     super();
@@ -84,6 +87,7 @@ export class Figure extends Group {
     this.facing.setFromAxisAngle(UP, (-frame.stance.facing * Math.PI) / 180);
     this.bones[0].position.copy(frame.point({ x: 0, y: 0, z: 0 }) as Vector3);
     this.bones[0].quaternion.copy(this.facing);
+    this.bones[HEAD].position.copy(frame.point(NECK) as Vector3);
     // Fingers belong to the hand, and everything else is put in its place directly.
     for (const side of [1, -1] as const)
       DIGITS.forEach((_, digit) => {
@@ -95,7 +99,7 @@ export class Figure extends Group {
         });
         this.fingers[side > 0 ? 'right' : 'left'].push(joints);
       });
-    this.add(this.body, ...this.bones.slice(0, 9));
+    this.add(this.body, ...this.bones.slice(0, 9), this.bones[HEAD]);
   }
 
   /** Whether there is only as much of them to be seen as they can see themselves. */
@@ -111,6 +115,8 @@ export class Figure extends Group {
     if (!this.visible) return;
     if (this.material.transparent) this.material.opacity = presence;
     this.position.copy(frame.direction({ x: 0, y: 0, z: STEP_BACK * (1 - presence) ** 2 }) as Vector3);
+    gazeInto(this.gaze, this.pattern, this.juggler, time);
+    this.bones[HEAD].quaternion.copy(this.facing).multiply(this.gaze);
     for (const side of ['left', 'right'] as const) {
       this.pattern.sampleHand(this.pose, this.juggler, side, time);
       this.placeArm(side);

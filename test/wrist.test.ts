@@ -59,4 +59,23 @@ describe('wrists', () => {
     }
     expect((fastest * 180) / Math.PI).toBeLessThan(10);
   });
+
+  it.each([['ball', '3'], ['club', '3'], ['ring', '3'], ['club', '4'], ['ring', '5']] as const)('turn without jolts, with a %s in %s', (kind, siteswap) => {
+    const figure = new Figure(new Pattern({ ...DEFAULT_SPEC, siteswap, props: [kind] }), 0, new MeshBasicMaterial());
+    const hand = (figure as unknown as { bones: Bone[] }).bones[boneOf(1, 3)];
+    const dt = 1 / 240;
+    const last = new Quaternion();
+    const [rate, before] = [new Vector3(), new Vector3()];
+    let worst = 0;
+    for (let i = 0; i < 500; i++) {
+      figure.update(i * dt);
+      const { x, y, z, w } = last.conjugate().premultiply(hand.quaternion);
+      rate.set(x, y, z).multiplyScalar((w < 0 ? -2 : 2) / dt);
+      if (i > 1) worst = Math.max(worst, rate.distanceTo(before) / dt);
+      before.copy(rate);
+      last.copy(hand.quaternion);
+    }
+    // In radians per second, per second. Stopping dead after a throw would be over 1300.
+    expect(worst).toBeLessThan(1000);
+  });
 });

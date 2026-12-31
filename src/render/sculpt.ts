@@ -2,7 +2,7 @@ import { solveArm, type Vec3 } from '../core';
 import { add, normalize, scale, sub, vec } from '../core/vec3';
 
 /** How finely the body is modelled, and the hands, which have gaps between their fingers. In metres. */
-const CELL = 0.0155;
+const CELL = 0.0125;
 const FINE = 0.004;
 /** Space is searched for the surface in blocks this many cells wide. */
 const BLOCK = 5;
@@ -18,9 +18,10 @@ export const REST = { shoulder: SHOULDER, elbow: ELBOW, wrist: WRIST };
 
 /**
  * What moves the body: the torso, then for each arm its upper half, two halves of the forearm that share its twist, and the hand,
- * and then three for each finger and thumb.
+ * then three for each finger and thumb, and last the head.
  */
-export const BONES = 39;
+export const BONES = 40;
+export const HEAD = BONES - 1;
 export const boneOf = (side: 1 | -1, part: 0 | 1 | 2 | 3): number => (side > 0 ? 1 : 5) + part;
 export const fingerBoneOf = (side: 1 | -1, digit: number, joint: number): number => (side > 0 ? 9 : 24) + digit * 3 + joint;
 
@@ -52,6 +53,8 @@ function egg(x: number, y: number, z: number, rx: number, ry: number, rz: number
 }
 
 const SPINE = SHOULDER.z;
+/** What the head turns about, at the top of the neck. */
+export const NECK = vec(0, 1.545, SPINE);
 /** The slope from the neck to the shoulder. */
 const YOKE = [vec(0.014, 1.492, SPINE + 0.008), vec(SHOULDER.x - 0.045, SHOULDER.y + 0.006, SPINE)];
 
@@ -124,10 +127,10 @@ function limb(x: number, y: number, z: number, a: Vec3, b: Vec3, sizes: number[]
 }
 
 /** Where the arm leaves its line before the elbow, and joins the next one after it. It curves from one to the other. */
-const [BEFORE, AFTER] = [SHOULDER, WRIST].map((end) => add(ELBOW, scale(normalize(sub(end, ELBOW)), 0.042)));
+const [BEFORE, AFTER] = [SHOULDER, WRIST].map((end) => add(ELBOW, scale(normalize(sub(end, ELBOW)), 0.056)));
 
 function bend(x: number, y: number, z: number): number {
-  const away = hypot(x - ELBOW.x, y - ELBOW.y, z - ELBOW.z) - 0.08;
+  const away = hypot(x - ELBOW.x, y - ELBOW.y, z - ELBOW.z) - 0.095;
   if (away > 0.04) return away;
   // Close in on the nearest place along the curve.
   let [t, step, nearest] = [0.5, 0.25, Infinity];
@@ -247,10 +250,11 @@ function weigh(part: Part, x: number, y: number, z: number): number[] {
   const down = ((x - ELBOW.x) * dx + (y - ELBOW.y) * dy + (z - ELBOW.z) * dz) / length;
 
   const isArm = part === 'arms' ? 1 : smooth(-0.045, 0.05, trunk(x, y, z) - min(upper, fore)) * smooth(1.56, 1.46, y);
-  const isFore = isArm * smooth(-0.03, 0.03, upper - fore);
+  const isFore = isArm * smooth(-0.045, 0.045, upper - fore);
   const isHand = isFore * smooth(-0.022, 0.016, down - length);
   const isTwisted = isFore * smooth(0.25, 0.8, down / length) - isHand;
-  const others = [1 - isArm, isArm - isFore, isFore - isHand - max(0, isTwisted), max(0, isTwisted)];
+  const isHead = (1 - isArm) * smooth(NECK.y - 0.06, NECK.y + 0.035, y);
+  const others = [1 - isArm - isHead, isHead, isArm - isFore, isFore - isHand - max(0, isTwisted), max(0, isTwisted)];
   if (isHand < 1) return [...others, isHand];
   const digits = weighDigits(x - WRIST.x, y - WRIST.y, z - WRIST.z + WRIST_BACK);
   return [...others, 1 - digits.reduce((sum, d) => sum + d, 0), ...digits];
@@ -358,8 +362,9 @@ export function sculpt(part: Part): Sculpture {
       for (const side of [1, -1] as const) {
         const at = (side > 0 ? v : v + 1) * 4 + n;
         weights[at] = all[bone] / total;
-        if (bone >= 5) bones[at] = fingerBoneOf(side, Math.floor((bone - 5) / 3), (bone - 5) % 3);
-        else if (bone > 0) bones[at] = boneOf(side, (bone - 1) as 0 | 1 | 2 | 3);
+        if (bone >= 6) bones[at] = fingerBoneOf(side, Math.floor((bone - 6) / 3), (bone - 6) % 3);
+        else if (bone > 1) bones[at] = boneOf(side, (bone - 2) as 0 | 1 | 2 | 3);
+        else if (bone === 1) bones[at] = HEAD;
       }
     });
   }
