@@ -290,7 +290,10 @@ class Roll {
   constructor(private readonly from: Vec3, private readonly to: Vec3, private readonly inwards: Vec3) {}
 
   sampleInto(out: Vec3, u: number): void {
-    const [a, b, c] = [1 - u, u, 6 * u * (1 - u)];
+    // Half a circle, at an even speed.
+    const c = Math.sin(Math.PI * u);
+    const b = (1 - Math.cos(Math.PI * u)) / 2;
+    const a = 1 - b;
     const { from, to, inwards } = this;
     setInto(
       out,

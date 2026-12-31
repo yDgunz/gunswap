@@ -51,6 +51,20 @@ export interface ArmPose {
   stretch: number;
 }
 
+/** How straight arms get, and how near they are to that when they start to give. */
+const STRAIGHT = 0.992;
+const GIVE = 0.09;
+
+/**
+ * How much longer an arm is made, to reach a share of its length away. An elbow would snap into line as its arm
+ * became quite straight, so arms never do, and instead give a little as they come close.
+ */
+function stretchFor(reach: number): number {
+  const needed = reach / STRAIGHT;
+  const near = Math.max(0, GIVE - Math.abs(needed - 1)) / GIVE;
+  return Math.max(1, needed) + (near * near * GIVE) / 4;
+}
+
 /**
  * Finds the elbow for a hand position. `side` is 1 for the right arm and -1 for the left.
  *
@@ -65,7 +79,7 @@ export function solveArm(wrist: Vec3, side: number): ArmPose {
   const reach = sub(wrist, shoulder);
   const distance = length(reach);
   const axis = scale(reach, 1 / distance);
-  const stretch = Math.max(1, distance / ((BODY.upperArm + BODY.forearm) * 0.998));
+  const stretch = stretchFor(distance / (BODY.upperArm + BODY.forearm));
   const a = BODY.upperArm * stretch;
   const b = BODY.forearm * stretch;
   const along = (distance * distance + a * a - b * b) / (2 * distance);
