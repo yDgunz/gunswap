@@ -149,13 +149,17 @@ export class LightTrails extends Group {
     const out = this.ribbon.array;
     let o = 0;
     pattern.props.forEach(({ kind }, prop) => {
+      // Going back in time: how long ago it was last in the air, and how much light is left from then on.
       let caught = Infinity;
+      let left = 1;
       points.forEach((point, i) => {
         pattern.sampleProp(pose, prop, time - (i * DURATION) / (SAMPLES - 1));
         LAMP_OF[kind](point, pose);
-        if (pose.loose > 0) caught = Math.min(caught, (i * DURATION) / (SAMPLES - 1));
+        if (pose.loose === 1) caught = Math.min(caught, (i * DURATION) / (SAMPLES - 1));
+        // The line starts where it was thrown.
+        if (caught < Infinity) left = Math.min(left, pose.loose);
         const v = (prop * SAMPLES + i) * 2;
-        this.presence.array[v] = this.presence.array[v + 1] = pose.presence * pose.loose;
+        this.presence.array[v] = this.presence.array[v + 1] = pose.presence * left;
         if (i === 0) this.headPresence.array[prop] = pose.presence;
       });
       points[0].toArray(this.heads.array, prop * 3);

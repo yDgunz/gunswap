@@ -127,6 +127,8 @@ function limb(x: number, y: number, z: number, a: Vec3, b: Vec3, sizes: number[]
 const [BEFORE, AFTER] = [SHOULDER, WRIST].map((end) => add(ELBOW, scale(normalize(sub(end, ELBOW)), 0.042)));
 
 function bend(x: number, y: number, z: number): number {
+  const away = hypot(x - ELBOW.x, y - ELBOW.y, z - ELBOW.z) - 0.08;
+  if (away > 0.04) return away;
   // Close in on the nearest place along the curve.
   let [t, step, nearest] = [0.5, 0.25, Infinity];
   const from = (u: number) => {
@@ -136,7 +138,7 @@ function bend(x: number, y: number, z: number): number {
       z - a * BEFORE.z - b * ELBOW.z - c * AFTER.z,
     );
   };
-  for (; step > 0.0005; step /= 2) {
+  for (; step > 0.002; step /= 2) {
     const [low, high] = [from(t - step), from(t + step)];
     t += low < high ? -step : step;
     nearest = min(nearest, low, high);
