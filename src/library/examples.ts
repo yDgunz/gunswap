@@ -32,12 +32,12 @@ const medley: [path: string, throws: number, dwell?: number][] = [
   [chops.path, 4, chops.dwell],
   [lowSwings.path, 4, lowSwings.dwell],
   [tomahawks.path, 4, tomahawks.dwell],
-  ['(38,16,-12){0,7,-4}(4,8,-6){4,3,-6}', 1],
-  ['(38,8,-12){0,7,-4}(16,2,-12){0,7,-4}', 1],
+  ['(38,8)(-4,-4,-18){0,7,-4}', 1],
+  ['(34,0,-6)(16,-4,-18){0,7,-4}', 1],
   [wipers.path, 4, wipers.dwell],
   [fans.path, 4, fans.dwell],
-  ['(30,0,-6)(-20,8,-6){4,3,-6}', 1],
-  ['(34,16){0,7,-4}(10,8,-12){0,7,-4}', 1],
+  ['(38,-6,-12)(-12,2,-18){0,7,-4}', 1, 1],
+  ['(42,0,-6){0,7,-4}(16,-4,-12){4,3,-6}', 1, 1],
 ];
 
 export const EXAMPLES: ExampleGroup[] = [
@@ -67,7 +67,7 @@ export const EXAMPLES: ExampleGroup[] = [
       example('Columns', '(4,4)(4,0)', { path: '(20).(20).(0)' }),
       example('Claws', '3C{C}T{C}', { path: '(28)(12)' }),
       example('Penguins', '3C{P}', { path: '(38,-8)(12)' }),
-      example('Backcrosses', '3', { path: '(32)(38,-5,25)(12,0,50)e(36,-5,28)', dwell: 1.2, beat: 0.32 }),
+      example('Backcrosses', '3', { path: '(30)(32,-17,26)(11,9,46)e(24,-5,22)', dwell: 1.1, beat: 0.32 }),
     ],
   },
   {

@@ -63,10 +63,10 @@ const MAX_FOLLOW = 0.42;
  * never scoop far below the path or carry on far beyond it. This is speed times time, in metres.
  */
 const SWING = 0.45;
-/** Slowing down again takes less. */
-const FOLLOW_THROUGH = 0.3;
+/** Slowing down again can take a little longer. */
+const FOLLOW_THROUGH = 0.5;
 /** How much of that is between the path and where the swing starts and ends. */
-const SWING_DEPTH = 0.1;
+const SWING_DEPTH = 0.07;
 /** How far a hand sinks below the straight line to its next catch. */
 const EMPTY_DIP = 0.035;
 /** With longer than this until its next catch, a hand comes to rest, after and until `SETTLE`. In seconds. */
@@ -254,15 +254,34 @@ function buildKnots(carries: Carry[], next: (i: number) => Carry, period: number
     });
   });
 
-  // Anywhere the props don't set the pace, head from the previous waypoint towards the next one.
-  const n = points.length;
-  const knots = points.map((p, i): Knot => {
-    const before = points[(i + n - 1) % n];
-    const after = points[(i + 1) % n];
-    const span = mod(after.time - before.time, period) || period;
-    return { ...p, velocity: p.velocity ?? scale(sub(after.position, before.position), 1 / span) };
-  });
+  const knots = easeThrough(points, period);
   knots.push({ ...knots[0], time: knots[0].time + period });
+  return knots;
+}
+
+/** How many times to go over the velocities. Each time gets them several times closer. */
+const EASINGS = 24;
+
+/**
+ * Anywhere the props don't set the pace, goes through at whatever velocity keeps the acceleration
+ * from jumping, so that there is never a jolt. Neighbours depend on each other, so this is worked out bit by bit.
+ */
+function easeThrough(points: { time: number; position: Vec3; velocity?: Vec3 }[], period: number): Knot[] {
+  const n = points.length;
+  const gap = (from: number, to: number) => mod(points[to].time - points[from].time, period) || period;
+  const free = points.flatMap(({ position, velocity }, i) => {
+    if (velocity) return [];
+    const [before, after] = [(i + n - 1) % n, (i + 1) % n];
+    const [a, b] = [1 / gap(before, i), 1 / gap(i, after)];
+    const pull = add(scale(sub(position, points[before].position), 3 * a * a), scale(sub(points[after].position, position), 3 * b * b));
+    return [{ i, before, after, a, b, pull }];
+  });
+  const knots = points.map((p): Knot => ({ ...p, velocity: p.velocity ?? vec() }));
+  for (let pass = 0; pass < EASINGS && free.length; pass++)
+    for (const { i, before, after, a, b, pull } of free) {
+      const others = add(scale(knots[before].velocity, a), scale(knots[after].velocity, b));
+      knots[i].velocity = scale(sub(pull, others), 1 / (2 * (a + b)));
+    }
   return knots;
 }
 
