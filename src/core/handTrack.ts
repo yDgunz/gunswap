@@ -88,6 +88,9 @@ interface Hold {
   lean?: (out: Vec3, time: number) => void;
   /** Which way it leans as it leaves, and as the next thing arrives. */
   leaving: Vec3;
+  /** How fast it is turning then, which hands go along with. */
+  parting: Vec3;
+  meeting: Vec3;
   arriving: Vec3;
 }
 
@@ -96,6 +99,16 @@ function leanAt({ lean }: Carry, time: number): Vec3 {
   lean?.(out, time);
   return out;
 }
+
+const INSTANT = 1e-4;
+
+/** How fast what a hand holds is turning, just after a time. */
+function leaningAt(carry: Carry, time: number): Vec3 {
+  return scale(sub(leanAt(carry, time + INSTANT), leanAt(carry, time)), 1 / INSTANT);
+}
+
+/** How far a hand would go on turning at full speed as it stops following a throw, in radians. It turns about a seventh of this. */
+const WRIST_FOLLOW = 1.8;
 
 /** How long it takes to close on a prop, to let go of it, to spread the fingers after it, and to relax. In seconds, at most. */
 const CLOSE = 0.09;
@@ -128,10 +141,13 @@ export class HandTrack {
     this.turns = buildTurns(carries, next, frame, side);
     this.holds = carries.map((c, i) => {
       const after = next(i);
+      const following = carries[(i + 1) % carries.length];
       return {
         start: c.start, end: c.end, next: after.start, caught: !!c.catchVelocity, thrown: !!c.tossVelocity, full: !!c.kind,
         kind: c.kind ?? 'ball', nextKind: after.kind ?? 'ball', lean: c.lean,
-        leaving: leanAt(c, c.end), arriving: leanAt(carries[(i + 1) % carries.length], carries[(i + 1) % carries.length].start),
+        leaving: leanAt(c, c.end), arriving: leanAt(following, following.start),
+        parting: c.tossVelocity ? leaningAt(c, c.end - INSTANT) : vec(),
+        meeting: following.catchVelocity ? leaningAt(following, following.start) : vec(),
       };
     });
   }
@@ -155,7 +171,8 @@ export class HandTrack {
     const t = holds[0].start + mod(time - holds[0].start, this.period);
     let i = holds.length - 1;
     while (i > 0 && holds[i].start > t) i--;
-    const { start, end, next, caught, thrown, full, kind, nextKind, lean, leaving, arriving } = holds[i];
+    const hold = holds[i];
+    const { start, end, next, caught, thrown, full, kind, nextKind, lean, leaving } = hold;
     const move = (from: number, to: number, begin: number, length: number) =>
       from + (to - from) * smoothstep(Math.min(1, Math.max(0, (t - begin) / length)));
     out.kind = kind;
@@ -174,15 +191,22 @@ export class HandTrack {
       const spring = Math.min(SPREAD, empty * 0.3);
       out.grip = t < end + spring ? move(RELEASE, -1, end, spring) : move(-1, READY, end + spring, Math.min(RELAX, empty * 0.65));
       out.change = move(0, 1, end, empty);
-      this.leanInto(out.lean, leaving, arriving, out.change);
+      this.leanInto(out.lean, hold, t);
     } else {
       out.grip = Number(full);
-      this.leanInto(out.lean, leaving, arriving, move(0, 1, end, next - end));
+      this.leanInto(out.lean, hold, t);
     }
   }
 
-  private leanInto(out: Vec3, from: Vec3, to: Vec3, u: number): void {
-    const [x, y, z] = [from.x + (to.x - from.x) * u, from.y + (to.y - from.y) * u, from.z + (to.z - from.z) * u];
+  /** Turns an empty hand from one prop towards the next, following through as one leaves and moving with the other to meet it. */
+  private leanInto(out: Vec3, { end, next, leaving, arriving, parting, meeting }: Hold, time: number): void {
+    const empty = next - end;
+    const u = smoothstep((time - end) / empty);
+    const a = follow(length(parting), time - end, empty);
+    const b = -follow(length(meeting), next - time, empty);
+    const x = leaving.x + (arriving.x - leaving.x) * u + parting.x * a + meeting.x * b;
+    const y = leaving.y + (arriving.y - leaving.y) * u + parting.y * a + meeting.y * b;
+    const z = leaving.z + (arriving.z - leaving.z) * u + parting.z * a + meeting.z * b;
     const l = Math.hypot(x, y, z);
     // Exactly opposite directions have nothing in between.
     if (l > 1e-3) setInto(out, x / l, y / l, z / l);
@@ -200,6 +224,14 @@ export class HandTrack {
     }
     hermiteInto(out, knots[lo], knots[hi], t);
   }
+}
+
+/** For how long something that starts at full speed has gone on turning, as it comes to a stop. In seconds of full speed. */
+function follow(rate: number, since: number, longest: number): number {
+  if (rate < 1e-6) return 0;
+  const time = Math.min(longest, WRIST_FOLLOW / rate);
+  const u = Math.min(1, since / time);
+  return time * u * (1 - u) ** 2;
 }
 
 export function hermiteInto(out: Vec3, a: Knot, b: Knot, t: number): void {
