@@ -21,7 +21,7 @@ const PATHS: readonly (readonly [path: string, name: string, dwell?: number])[] 
   ['(30)(10)', 'Inside'],
   ['(10)(30)', 'Outside'],
   ['(30)(10).(10)(30)', 'Half and half'],
-  ['(3,5)(-30,5).(-3,-10)(30,-10).(0,-10)(-30,-10)', 'Mills Mess'],
+  ['(3,5)(-25,5).(-3,-10)(30,-10).(0,-10)(-25,-10)', 'Mills Mess'],
   ['(-20)(20).(20)(-20)', 'Windmill'],
   ['(32)(38,-5,25)(12,0,50)e(36,-5,28)', 'Behind the back'],
 ];

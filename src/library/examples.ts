@@ -48,7 +48,7 @@ export const EXAMPLES: ExampleGroup[] = [
       example('Reverse cascade', '3', { path: '(10)(30)' }),
       example('Half shower', '3', { path: '(30)(10).(10)(30)' }),
       example('Tennis', '3', { path: '(35,15)(20)(7).(20)(7).(20)(7)' }),
-      example('Mills Mess', '3', { path: '(3,5)(-30,5).(-3,-10)(30,-10).(0,-10)(-30,-10)', beat: 0.28 }),
+      example('Mills Mess', '3', { path: '(3,5)(-25,5).(-3,-10)(30,-10).(0,-10)(-25,-10)', beat: 0.28 }),
       example('Windmill', '3', { path: '(-20)(20).(20)(-20)', dwell: 0.7 }),
       example('Box', '(4,2x)*', { path: '(20)', beat: 0.24 }),
       example('Shower', '51', { path: '(25)(12)', beat: 0.24 }),

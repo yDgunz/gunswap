@@ -28,14 +28,14 @@ const TURN_IN = 60 * DEGREES;
 /** How much a straight wrist matters, compared with that. */
 const STRAIGHTEN = 4;
 /** The furthest a wrist bends to face a ball the way it goes. */
-const PALM_RANGE = 50 * DEGREES;
+const PALM_RANGE = 36 * DEGREES;
 /** How far fingers that should point back are turned from the line of the forearm. */
 const TURN_OUT = 0.9;
 /** The furthest a hand points away from the middle of a ring that it holds. */
-const RING_RANGE = 62 * DEGREES;
+const RING_RANGE = 76 * DEGREES;
 
-/** Keeps an angle within `most` of nothing, coming up to that gradually so that hands don't stop dead there. */
-const within = (angle: number, most: number): number => angle / (1 + (angle / most) ** 6) ** (1 / 6);
+/** Keeps an angle within `most` of nothing, coming up to that gradually so that hands don't stop dead there. Less sharpness is more gradual. */
+const within = (angle: number, most: number, sharpness = 6): number => angle / (1 + Math.abs(angle / most) ** sharpness) ** (1 / sharpness);
 
 const palm = new Vector3();
 const thumb = new Vector3();
@@ -45,13 +45,13 @@ const forearm = new Vector3();
 const points = new Vector3();
 
 /**
- * Finds how a hand is turned to hold a kind of prop, as the directions of its palm and its fingers.
- * `arm` is which way the forearm points, and `right` is the juggler's.
+ * Finds how a right hand is turned to hold a kind of prop, as the directions of its palm and its fingers.
+ * `arm` is which way the forearm points.
  */
-function aim(kind: PropKind, pose: HandPose, side: 1 | -1, arm: Vector3, right: Vector3): void {
+function aim(kind: PropKind, pose: HandPose, arm: Vector3): void {
   palm.copy(pose.palm as Vector3);
   points.copy(pose.fingers as Vector3);
-  thumb.copy(points).cross(palm).normalize().multiplyScalar(side);
+  thumb.copy(points).cross(palm).normalize();
   if (kind === 'ball') {
     // Penguins have their fingers turned out and back. Bend the wrist that way, but not all of it.
     across.copy(points).multiplyScalar(TURN_OUT * smoothstep(Math.min(1, Math.max(0, -1.5 * points.dot(arm))))).add(arm).normalize();
@@ -72,16 +72,16 @@ function aim(kind: PropKind, pose: HandPose, side: 1 | -1, arm: Vector3, right: 
     palm.addScaledVector(lean, -palm.dot(lean)).normalize();
     // Any turn about the handle holds it just as well. The one that is square to the forearm too has the wrist
     // straight, so go that way, the more so the further they are from being in line, when there is no such turn.
-    across.copy(lean).cross(arm).multiplyScalar(side);
+    across.copy(lean).cross(arm);
     palm.addScaledVector(across, STRAIGHTEN * Math.max(0, across.dot(palm))).normalize();
     // The handle comes out past the thumb, at whichever angle is kindest to the wrist.
-    across.copy(palm).cross(lean).multiplyScalar(side);
+    across.copy(palm).cross(lean);
     const angle = HANDLE_MIDDLE + within(Math.atan2(arm.dot(across), arm.dot(lean)) - HANDLE_MIDDLE, HANDLE_RANGE);
     points.copy(lean).multiplyScalar(Math.cos(angle)).addScaledVector(across, Math.sin(angle));
     return;
   }
   // The palm is against the outer face of a ring.
-  palm.copy(right).multiplyScalar(-side);
+  palm.set(-1, 0, 0);
   lean.addScaledVector(palm, -lean.dot(palm)).normalize();
   across.copy(palm).cross(lean);
   const angle = Math.atan2(arm.dot(across), arm.dot(lean));
@@ -92,24 +92,41 @@ function aim(kind: PropKind, pose: HandPose, side: 1 | -1, arm: Vector3, right: 
 const BASIS = { x: new Vector3(), z: new Vector3() };
 const OTHER = { turn: new Quaternion(), middle: new Vector3() };
 
-function place(kind: PropKind, pose: HandPose, side: 1 | -1, arm: Vector3, right: Vector3, turn: Quaternion, middle: Vector3): void {
-  aim(kind, pose, side, arm, right);
+function place(kind: PropKind, pose: HandPose, arm: Vector3, turn: Quaternion, middle: Vector3): void {
+  aim(kind, pose, arm);
   const { x, z } = BASIS;
   z.copy(points).negate();
   x.copy(palm).cross(z);
   setFromAxes(turn, x, palm, z);
   const at = HELD_AT[kind];
-  middle.copy(pose.position as Vector3).addScaledVector(x, -at.x * side).addScaledVector(palm, -at.y).addScaledVector(z, -at.z);
+  middle.copy(pose.position as Vector3).addScaledVector(x, -at.x).addScaledVector(palm, -at.y).addScaledVector(z, -at.z);
 }
 
-/** Turns a hand to hold what it does, or is about to, and finds where its middle goes. */
-export function hold(pose: HandPose, side: 1 | -1, arm: Vector3, right: Vector3, turn: Quaternion, middle: Vector3): void {
+/** Turns a right hand to hold what it does, or is about to, and finds where its middle goes. */
+export function hold(pose: HandPose, arm: Vector3, turn: Quaternion, middle: Vector3): void {
   forearm.copy(arm).normalize();
-  place(pose.kind, pose, side, forearm, right, turn, middle);
+  place(pose.kind, pose, forearm, turn, middle);
   if (pose.nextKind === pose.kind || !pose.change) return;
-  place(pose.nextKind, pose, side, forearm, right, OTHER.turn, OTHER.middle);
+  place(pose.nextKind, pose, forearm, OTHER.turn, OTHER.middle);
   turn.slerp(OTHER.turn, pose.change);
   middle.lerp(OTHER.middle, pose.change);
+}
+
+/** The middle of how far a forearm rolls, from having the thumb up, and how far it could go either way. It eases off long before. */
+const ROLL_MIDDLE = -12 * DEGREES;
+const ROLL_RANGE = 130 * DEGREES;
+
+/**
+ * Keeps a forearm from rolling further than it can. Balls are held just as well at any turn, so the hand goes round what it holds instead.
+ * `roll` is how far it would go, about `arm`. `hand` is turned, and `wrist` goes round with it.
+ */
+export function easeRoll(pose: HandPose, roll: number, arm: Vector3, hand: Quaternion, wrist: Vector3): void {
+  const balls = (pose.kind === 'ball' ? 1 - pose.change : 0) + (pose.nextKind === 'ball' ? pose.change : 0);
+  const excess = roll - ROLL_MIDDLE - within(roll - ROLL_MIDDLE, ROLL_RANGE, 2);
+  if (!balls || Math.abs(excess) < 1e-6) return;
+  OTHER.turn.setFromAxisAngle(forearm.copy(arm).normalize(), excess * balls);
+  hand.premultiply(OTHER.turn);
+  wrist.sub(pose.position as Vector3).applyQuaternion(OTHER.turn).add(pose.position as Vector3);
 }
 
 /** The turn that takes x, y and z to three directions at right angles. */

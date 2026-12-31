@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { armClearance, BODY, createHandPose, Pattern, solveArm, type Side } from '../src/core';
-import { distance, vec } from '../src/core/vec3';
+import {
+  againstChest, armClearance, BODY, createHandPose, Pattern, postureInto, solveArm, UPRIGHT, type Side, type Vec3,
+} from '../src/core';
+import { add, distance, sub, vec } from '../src/core/vec3';
 import { EXAMPLES } from '../src/library/examples';
 
 const SIDES: [Side, number][] = [['left', -1], ['right', 1]];
@@ -26,6 +28,8 @@ describe('solveArm', () => {
     (_, spec) => {
       const pattern = new Pattern(spec);
       const hand = createHandPose();
+      const posture = { ...UPRIGHT };
+      const inChest = (p: Vec3) => add(BODY.lumbar, againstChest(sub(p, BODY.lumbar), posture));
       const dt = 0.002;
       let [worst, fastest, longest] = [Infinity, 0, 1];
       for (const [side, sign] of SIDES) {
@@ -33,8 +37,8 @@ describe('solveArm', () => {
         for (let t = 0; t < pattern.period; t += dt) {
           pattern.sampleHand(hand, 0, side, t);
           const wrist = pattern.frames[0].local(hand.position);
-          const { shoulder, elbow, stretch } = solveArm(wrist, sign);
-          worst = Math.min(worst, armClearance(shoulder, elbow, wrist));
+          const { shoulder, elbow, stretch } = solveArm(wrist, sign, postureInto(posture, pattern, 0, t));
+          worst = Math.min(worst, armClearance(inChest(shoulder), inChest(elbow), inChest(wrist)));
           longest = Math.max(longest, stretch);
           if (last) fastest = Math.max(fastest, distance(last, elbow) / dt);
           last = elbow;

@@ -3,6 +3,7 @@
  * It knows nothing about rendering or the DOM, and can be used on its own.
  */
 export * from './body';
+export * from './posture';
 export * from './collide';
 export * from './errors';
 export * from './machine';

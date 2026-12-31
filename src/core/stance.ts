@@ -56,6 +56,11 @@ export class Frame {
     return vec(d.x + this.stance.x, d.y, d.z + this.stance.z);
   }
 
+  /** The reverse of `direction`. */
+  localDirection({ x, y, z }: Vec3): Vec3 {
+    return vec(x * this.cos + z * this.sin, y, -x * this.sin + z * this.cos);
+  }
+
   /** The reverse of `point`. */
   local(p: Vec3): Vec3 {
     const x = p.x - this.stance.x;

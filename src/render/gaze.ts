@@ -1,6 +1,6 @@
 import { Euler, type Quaternion } from 'three';
 import { createPropPose, type Pattern } from '../core';
-import { NECK } from './sculpt';
+import { SKULL } from './rig';
 
 /** Eyes take in this long either side of now, in seconds, by looking at this many moments. It keeps heads calm. */
 const REACH = 0.6;
@@ -35,7 +35,7 @@ export function gazeInto(out: Quaternion, pattern: Pattern, juggler: number, tim
     for (let prop = 0; prop < pattern.props.length; prop++) {
       pattern.sampleProp(pose, prop, time + u * REACH);
       const at = frame.local(pose.position);
-      const ahead = NECK.z - EYES.front - at.z;
+      const ahead = SKULL.z - EYES.front - at.z;
       // Nobody looks at what is behind them or far below, and hardly at what is off to one side.
       const weight = near * pose.presence * Math.max(0, at.y - 1) ** 2 * Math.max(0, Math.min(1, ahead * 4))
         / (1 + (at.x / ASIDE) ** 4);
@@ -46,7 +46,7 @@ export function gazeInto(out: Quaternion, pattern: Pattern, juggler: number, tim
     }
   }
   const turn = Math.atan2(x, z) * SHARE;
-  const tip = Math.atan2(y - (NECK.y + EYES.up) * total, z) * SHARE;
+  const tip = Math.atan2(y - (SKULL.y + EYES.up) * total, z) * SHARE;
   angles.set(MOST_TIP * Math.tanh(tip / MOST_TIP), -MOST_TURN * Math.tanh(turn / MOST_TURN), 0);
   out.setFromEuler(angles);
 }
