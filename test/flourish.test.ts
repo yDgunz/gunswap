@@ -78,7 +78,8 @@ it('chops over the club that the other hand throws, from out to the side', () =>
   expect(passes[0]).toBeGreaterThan(0.2);
 });
 
-it.each(Object.entries(FLOURISHES))('carries %s one way, without coming back', (_, flourish) => {
+// Side swings go out before they come in.
+it.each(Object.entries(FLOURISHES).filter(([name]) => name !== 'side swings'))('carries %s one way, without coming back', (_, flourish) => {
   const pattern = new Pattern({ ...club, siteswap: '3', ...flourish });
   const hand = createHandPose();
   const end = pattern.spec.dwell * pattern.spec.beat;

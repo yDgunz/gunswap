@@ -2,7 +2,7 @@ import type { Grip } from './notation';
 import type { PropKind } from './props';
 import type { Frame } from './stance';
 import {
-  add, addScaled, Arc, dot, length, lerp, mod, normalize, scale, setInto, smoothstep, sub, vec, type Vec3,
+  add, addScaled, Arc, clamp, dot, length, lerp, mod, normalize, scale, setInto, smoothstep, sub, vec, type Vec3,
 } from './vec3';
 
 /** Where a hand is and which way it is turned. Reused between frames, so copy it to keep it. */
@@ -65,6 +65,8 @@ const MAX_FOLLOW = 0.42;
 const SWING = 0.45;
 /** Slowing down again can take a little longer. */
 const FOLLOW_THROUGH = 0.5;
+/** So can getting up to the speed of a catch. */
+const REACH = 0.5;
 /** How much of that is between the path and where the swing starts and ends. */
 const SWING_DEPTH = 0.07;
 /** How far a hand sinks below the straight line to its next catch. */
@@ -72,6 +74,8 @@ const EMPTY_DIP = 0.035;
 /** With longer than this until its next catch, a hand comes to rest, after and until `SETTLE`. In seconds. */
 const LONG_WAIT = 1.8;
 const SETTLE = 0.6;
+/** With longer than this, it drifts evenly across, without swinging up or down on the way. */
+const WAIT = 0.75;
 
 /** When a hand has hold of something, and when it next will. */
 interface Hold {
@@ -138,7 +142,7 @@ export class HandTrack {
       return i + 1 < carries.length ? carry : { ...carry, start: carry.start + period, end: carry.end + period };
     };
     this.knots = buildKnots(carries, next, period);
-    this.turns = buildTurns(carries, next, frame, side);
+    this.turns = buildTurns(carries, next, period, frame, side);
     this.holds = carries.map((c, i) => {
       const after = next(i);
       const following = carries[(i + 1) % carries.length];
@@ -250,25 +254,29 @@ export function hermiteInto(out: Vec3, a: Knot, b: Knot, t: number): void {
 function buildKnots(carries: Carry[], next: (i: number) => Carry, period: number): Knot[] {
   const points: { time: number; position: Vec3; velocity?: Vec3 }[] = [];
   carries.forEach((c, i) => {
-    const follow = (velocity?: Vec3) => velocity && limit(velocity, MAX_FOLLOW / (c.end - c.start));
-    /** Where a throw starts or ends, between a point `gap` seconds away and the release, unless it takes all that time. */
-    const swing = (from: Vec3, to: Vec3, time: number, gap: number) => {
-      if (!c.release) return;
-      const part = (gap < 0 ? SWING : FOLLOW_THROUGH) / (length(c.release) * Math.abs(gap));
+    const follow = ({ meet, start, end }: Carry) => meet && limit(meet, MAX_FOLLOW / (end - start));
+    /**
+     * Where a hand starts or stops moving with a throw or a catch at `to`, on the way to or from a point `gap` seconds
+     * away, unless it takes all that time.
+     */
+    const swing = (from: Vec3, to: Vec3, time: number, gap: number, velocity = c.release, distance = gap < 0 ? SWING : FOLLOW_THROUGH) => {
+      if (!velocity) return;
+      const part = distance / (length(velocity) * Math.abs(gap));
       if (part > 0.8) return;
       const span = gap * part;
-      points.push({ time: time + span, position: addScaled(lerp(to, from, part), c.release, span * SWING_DEPTH) });
+      points.push({ time: time + span, position: addScaled(lerp(to, from, part), velocity, span * SWING_DEPTH) });
     };
     // A path with one point is caught and thrown in the same place.
     const carry = c.carry.length > 1 ? c.carry : [c.carry[0], c.carry[0]];
     carry.forEach((position, k) => {
       const time = c.start + ((c.end - c.start) * k) / (carry.length - 1);
-      const velocity = k === 0 ? follow(c.meet) : k === carry.length - 1 ? c.release : undefined;
+      const velocity = k === 0 ? follow(c) : k === carry.length - 1 ? c.release : undefined;
       if (k > 0 && k === carry.length - 1) swing(carry[k - 1], position, time, (c.start - c.end) / k);
       points.push({ time, position, velocity });
     });
 
     const after = next(i);
+    const reach = (from: Vec3, gap: number) => swing(from, after.carry[0], after.start, -gap, follow(after), REACH);
     if (after.start - c.end > LONG_WAIT && !c.empty.length) {
       const rest = (position: Vec3) => addScaled(position, vec(0, 1, 0), -EMPTY_DIP * 2);
       swing(rest(carry[carry.length - 1]), carry[carry.length - 1], c.end, SETTLE);
@@ -276,14 +284,18 @@ function buildKnots(carries: Carry[], next: (i: number) => Carry, period: number
         { time: c.end + SETTLE, position: rest(carry[carry.length - 1]), velocity: vec() },
         { time: after.start - SETTLE, position: rest(after.carry[0]), velocity: vec() },
       );
+      reach(rest(after.carry[0]), SETTLE);
       return;
     }
     const middle = addScaled(lerp(carry[carry.length - 1], after.carry[0], 0.5), vec(0, 1, 0), -EMPTY_DIP);
     const empty = c.empty.length ? c.empty : [middle];
-    swing(empty[0], carry[carry.length - 1], c.end, (after.start - c.end) / (empty.length + 1));
+    const wait = after.start - c.end;
+    const drift = wait > WAIT && !c.empty.length ? { ...scale(sub(after.carry[0], carry[carry.length - 1]), 1 / wait), y: 0 } : undefined;
+    swing(empty[0], carry[carry.length - 1], c.end, wait / (empty.length + 1));
     empty.forEach((position, k) => {
-      points.push({ time: c.end + ((after.start - c.end) * (k + 1)) / (empty.length + 1), position });
+      points.push({ time: c.end + (wait * (k + 1)) / (empty.length + 1), position, velocity: drift });
     });
+    reach(empty[empty.length - 1], wait / (empty.length + 1));
   });
 
   const knots = easeThrough(points, period);
@@ -338,7 +350,12 @@ class Roll {
   }
 }
 
-function buildTurns(carries: Carry[], next: (i: number) => Carry, frame: Frame, side: number): Turn[] {
+/** How long it takes to turn a palm right over, in seconds. With less time, props are pushed down with the palm facing in. */
+const TURN_OVER = 0.42;
+const LEAST_TURN = 0.45;
+
+function buildTurns(carries: Carry[], next: (i: number) => Carry, period: number, frame: Frame, side: number): Turn[] {
+  const before = (i: number): Carry => (i > 0 ? carries[i - 1] : { ...carries[carries.length - 1], end: carries[carries.length - 1].end - period });
   const right = frame.direction(vec(1, 0, 0));
   const up = vec(0, 1, 0);
   const inwards = scale(right, -side);
@@ -347,11 +364,22 @@ function buildTurns(carries: Carry[], next: (i: number) => Carry, frame: Frame, 
   const palmUp = (velocity: Vec3 | undefined, sign: number, grip: Grip) =>
     palmDirection(velocity ? scale(velocity, sign) : vec(0, 1, 0), grip);
 
+  /** A palm that would face down, but only as far over as there is time for on both sides of it. Claws are down on purpose. */
+  const over = (palm: Vec3, grip: Grip, ...room: number[]): Vec3 => {
+    if (palm.y >= 0 || grip === 'claw') return palm;
+    const way = clamp(Math.min(...room) / TURN_OVER, LEAST_TURN, 1);
+    const out = vec();
+    new Roll(vec(-palm.x, -palm.y, -palm.z), palm, inwards).sampleInto(out, way);
+    return out;
+  };
+  const caughtPalm = (c: Carry, waited: number) => over(palmUp(c.catchVelocity, -1, c.catchGrip), c.catchGrip, waited, c.end - c.start);
+
   return carries.flatMap((c, i) => {
     const after = next(i);
-    const caught = palmUp(c.catchVelocity, -1, c.catchGrip);
-    const thrown = palmUp(c.tossVelocity, 1, c.tossGrip);
-    const ready = palmUp(after.catchVelocity, -1, after.catchGrip);
+    const waits = after.start - c.end;
+    const caught = caughtPalm(c, c.start - before(i).end);
+    const thrown = over(palmUp(c.tossVelocity, 1, c.tossGrip), c.tossGrip, c.end - c.start, waits);
+    const ready = caughtPalm(after, waits);
     const turn = (start: number, end: number, a: Vec3, b: Vec3, ga: Grip, gb: Grip): Turn => ({
       start,
       end,

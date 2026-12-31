@@ -66,13 +66,13 @@ const ARRANGEMENTS: Record<Song['balls'], Arrangement> = {
   },
   5: {
     beat: 0.26, depth: 0.4,
-    tune: { balls: 5, throwAt: 0.1, catchAt: 0.3, height: 0, strikes: [2.1] },
-    chords: { balls: 5, throwAt: 0.1, catchAt: 0.3, height: 0.1, strikes: [3.1, 2.1, 1.1] },
+    tune: { balls: 5, throwAt: 0.1, catchAt: 0.27, height: 0, strikes: [2.1] },
+    chords: { balls: 5, throwAt: 0.18, catchAt: 0.33, height: 0.1, strikes: [3.1, 2.1, 1.1] },
   },
   7: {
-    beat: 0.19, depth: 0.5,
-    tune: { balls: 7, throwAt: 0.05, catchAt: 0.35, height: 0, strikes: [2.6] },
-    chords: { balls: 7, throwAt: 0.05, catchAt: 0.4, height: 0.3, strikes: [2.6, 5.6, 4.6] },
+    beat: 0.19, depth: 0.55,
+    tune: { balls: 7, throwAt: 0.02, catchAt: 0.38, height: 0, strikes: [2.6] },
+    chords: { balls: 7, throwAt: 0.05, catchAt: 0.37, height: 0.3, strikes: [2.6, 5.6, 4.6] },
   },
 };
 const BOUNCINESS = 0.9;

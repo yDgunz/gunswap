@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  arrange, DEFAULT_SPEC, fitFlourish, FLOURISHES, noteName, noteOf, SURFACE_PRESETS, type Formation, type Pattern, type PatternSpec, type PropKind, type Stance, type SurfaceSpec,
+  arrange, CROSSINGS, DEFAULT_SPEC, fitFlourish, FLOURISHES, noteName, noteOf, SURFACE_PRESETS, type Formation, type Pattern, type PatternSpec, type PropKind, type Stance, type SurfaceSpec,
 } from '../core';
 import { DEFAULT_SPACING } from '../core/pattern';
 import type { Look } from '../render/stage';
@@ -21,9 +21,9 @@ const PATHS: readonly (readonly [path: string, name: string, dwell?: number])[] 
   ['(30)(10)', 'Inside'],
   ['(10)(30)', 'Outside'],
   ['(30)(10).(10)(30)', 'Half and half'],
-  ['(3,5)(-25,5).(-3,-10)(30,-10).(0,-10)(-25,-10)', 'Mills Mess'],
-  ['(-20)(20).(20)(-20)', 'Windmill'],
-  ['(32)(38,-5,25)(12,0,50)e(36,-5,28)', 'Behind the back'],
+  [CROSSINGS.millsMess, 'Mills Mess'],
+  [CROSSINGS.windmill, 'Windmill'],
+  [CROSSINGS.behindTheBack, 'Behind the back', 1.1],
 ];
 
 /** These turn the club too, so they mean little for anything else. */
@@ -47,7 +47,7 @@ export function Adjust({ spec, pattern, look, isShow, onChange, onLook }: Props)
   // A path has to suit one juggler's throws to depend on them.
   const flourishes = clubPaths(pattern.jugglerCount === 1 ? pattern.spec.siteswap : undefined);
   /** Whether it is only held for so long because of its path, and not for the next one chosen. */
-  const needsLonger = flourishes.some(([path, , dwell]) => path === spec.path && dwell === spec.dwell);
+  const needsLonger = [...PATHS, ...flourishes].some(([path, , dwell]) => path === spec.path && dwell === spec.dwell);
   const seconds = (value: number) => `${value.toFixed(2)} s`;
   return (
     <>

@@ -202,7 +202,7 @@ const RIBS = 8;
 const HIP = 0.06;
 
 /** Roughly how far a point is from the torso's surface, measured level with it. */
-function torsoDistance(x: number, y: number, z: number): number {
+export function torsoDistance(x: number, y: number, z: number): number {
   const { torso, shoulder } = BODY;
   // Below and above the torso, measure to its nearest end.
   const low = torso[0].y - HIP;

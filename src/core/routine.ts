@@ -1,6 +1,6 @@
 import { hasCollisions } from './collide';
 import { PatternError } from './errors';
-import { fitFlourish, FLOURISHES } from './flourish';
+import { fitFlourish, CROSSINGS, FLOURISHES } from './flourish';
 import { splitPaths } from './handPath';
 import { parseSiteswap, type Throw } from './notation';
 import { createPropPose, DEFAULT_SPEC, Pattern, type PatternSpec } from './pattern';
@@ -40,7 +40,7 @@ const PATHS: readonly Path[] = [
   ['(30)(10)', 'inside throws'],
   ['(10)(30)', 'outside throws'],
   ['(30)(10).(10)(30)', 'half shower'],
-  ['(3,5)(-25,5).(-3,-10)(30,-10).(0,-10)(-25,-10)', 'Mills Mess'],
+  [CROSSINGS.millsMess, 'Mills Mess'],
   ['(20)(-20).(-20)(20)', 'windmill'],
   ['(28,24)(10,24)', 'high hands'],
   ['(30)(10).(28,24)(10,24)', 'high and low'],
