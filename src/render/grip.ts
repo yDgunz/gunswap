@@ -29,6 +29,10 @@ const TURN_IN = 60 * DEGREES;
 const STRAIGHTEN = 4;
 /** The furthest a wrist bends to face a ball the way it goes. */
 const PALM_RANGE = 36 * DEGREES;
+/** The furthest it bends back to claw, with the fingers up. */
+const CLAW_RANGE = 60 * DEGREES;
+/** How far the wrist bends for that, compared with how far up the fingers should point. */
+const CLAW_BEND = 1.3;
 /** How far fingers that should point back are turned from the line of the forearm. */
 const TURN_OUT = 0.9;
 /** The furthest a hand points away from the middle of a ring that it holds. */
@@ -58,11 +62,14 @@ function aim(kind: PropKind, pose: HandPose, arm: Vector3): void {
     // Any turn about the ball holds it just as well, so stay in line with the forearm. The palm faces the way
     // the ball goes, as far as the wrist allows.
     const along = palm.dot(across);
+    const back = Math.asin(Math.min(1, Math.max(0, points.y))) * (1 - palm.y) * 0.5;
     const most = Math.sin(PALM_RANGE);
     palm.addScaledVector(across, -along).normalize();
-    const bent = most * Math.tanh(along / most);
-    points.copy(across).multiplyScalar(Math.sqrt(1 - bent * bent)).addScaledVector(palm, -bent);
-    palm.multiplyScalar(Math.sqrt(1 - bent * bent)).addScaledVector(across, bent);
+    points.copy(across);
+    const straight = Math.asin(most * Math.tanh(along / most));
+    const bent = back > 0 ? within(straight + back * CLAW_BEND, CLAW_RANGE) : straight;
+    points.multiplyScalar(Math.cos(bent)).addScaledVector(palm, -Math.sin(bent));
+    palm.multiplyScalar(Math.cos(bent)).addScaledVector(across, Math.sin(bent));
     return;
   }
   lean.copy(pose.lean as Vector3);

@@ -77,6 +77,8 @@ const WRIST_TURN = 1.5;
 const INSTANT = 1e-4;
 /** How long a prop takes to be fully in a hand, or out of it, in seconds. */
 const TAKE = 0.07;
+/** How much higher than usual balls are clawed, in metres. Any lower, and hands can't point up to let them by. */
+const CLAW_HEIGHT = 0.18;
 /** Gap between props thrown together, as a multiple of their radius. */
 const MULTIPLEX_GAP = 2.4;
 
@@ -316,6 +318,7 @@ class Compiler {
   private readonly previous = new Map<Toss, Toss>();
   private readonly dwells = new Map<Visit, number>();
   private readonly legs = new Map<Toss, Leg>();
+  private readonly carries = new Map<Visit, Vec3[]>();
 
   constructor(
     private readonly spec: PatternSpec,
@@ -330,9 +333,26 @@ class Compiler {
         this.previous.set(toss.next, toss);
       }
     });
-    for (const visit of schedule.visits) this.dwells.set(visit, this.dwellOf(visit));
+    for (const visit of schedule.visits) {
+      this.dwells.set(visit, this.dwellOf(visit));
+      this.carries.set(visit, this.carryOf(visit));
+    }
     for (const visit of schedule.visits)
       for (const toss of visit.tosses) if (!toss.spec.held) this.legs.set(toss, this.legOf(toss));
+  }
+
+  /** Waypoints from catch to throw in world space, higher up at either end if that is a claw. */
+  private carryOf(visit: Visit): Vec3[] {
+    const { carry } = visit.path;
+    const clawed = (tosses: Toss[], end: 'catch' | 'toss') =>
+      tosses.some((t) => this.kindOf.get(t) === 'ball' && !t.spec.held && t.spec[end] === 'claw') ? CLAW_HEIGHT : 0;
+    const [caught, thrown] = [clawed(visit.tosses.map((t) => this.previous.get(t)!), 'catch'), clawed(visit.tosses, 'toss')];
+    // A path with one point is caught and thrown in the same place.
+    const last = Math.max(1, carry.length - 1);
+    return (carry.length > 1 ? carry : [carry[0], carry[0]]).map((p, i) => {
+      const point = this.world(visit, p);
+      return { ...point, y: point.y + caught + ((thrown - caught) * i) / last };
+    });
   }
 
   /** Beats that a visit's props stay in the hand before being thrown. */
@@ -362,8 +382,8 @@ class Compiler {
       : this.endDirection(from, kind, 'thrown');
     const catchDirection = this.endDirection(to, kind, 'caught');
 
-    const release = this.inHand(toss, this.world(from, from.path.carry.at(-1)!));
-    const arrival = this.inHand(next, this.world(to, to.path.carry[0]));
+    const release = this.inHand(toss, this.carries.get(from)!.at(-1)!);
+    const arrival = this.inHand(next, this.carries.get(to)![0]);
     const start = addScaled(release, tossDirection, shape.grip);
     const end = addScaled(arrival, catchDirection, shape.grip);
     const flight = spec.bounce ? this.bounceFlight(toss, start, end, duration) : Flight.direct(start, end, duration);
@@ -406,8 +426,8 @@ class Compiler {
     };
     const to = next.from;
     return {
-      ...half(from, this.inHand(toss, this.world(from, from.path.carry.at(-1)!)), 'thrown', true),
-      back: half(to, this.inHand(next, this.world(to, to.path.carry[0])), 'caught', false),
+      ...half(from, this.inHand(toss, this.carries.get(from)!.at(-1)!), 'thrown', true),
+      back: half(to, this.inHand(next, this.carries.get(to)![0]), 'caught', false),
     };
   }
 
@@ -448,7 +468,7 @@ class Compiler {
       return {
         start,
         end,
-        carry: visit.path.carry.map((p) => this.world(visit, p)),
+        carry: this.carries.get(visit)!,
         empty: visit.path.empty.map((p) => this.world(visit, p)),
         catchVelocity,
         tossVelocity,

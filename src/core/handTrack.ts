@@ -356,27 +356,25 @@ const LEAST_TURN = 0.45;
 /** The least a palm faces the way its prop goes, as a cosine. Less is asked of ones that have to turn over. */
 const CLEAR = 0.1;
 const CLEAR_OVER = -0.25;
-/** How far up a clawing palm faces as a prop comes and goes, compared with inwards. A palm facing down would be in its way. */
-const CLAW_OPEN = 0.3;
+/**
+ * How far a clawing hand points up as a prop comes and goes, in radians. It is flat in between, on top of what it holds.
+ * That flicks props up past the fingertips, when they would have to go through a flat palm.
+ */
+const CLAW_BACK = 1.2;
 
 function buildTurns(carries: Carry[], next: (i: number) => Carry, period: number, frame: Frame, side: number): Turn[] {
   const before = (i: number): Carry => (i > 0 ? carries[i - 1] : { ...carries[carries.length - 1], end: carries[carries.length - 1].end - period });
   const right = frame.direction(vec(1, 0, 0));
   const up = vec(0, 1, 0);
   const inwards = scale(right, -side);
-  const fingers = (grip: Grip) =>
-    normalize(frame.direction(grip === 'penguin' ? vec(side, 0, 0.8) : vec(-0.25 * side, 0, -1)));
-  const claw = normalize(add(inwards, scale(up, CLAW_OPEN)));
-  const palmUp = (velocity: Vec3 | undefined, sign: number, grip: Grip) =>
-    grip === 'claw' ? claw : palmDirection(velocity ? scale(velocity, sign) : vec(0, 1, 0));
-  /** On top of what it holds, or as near to that as there is time for. */
-  const onTop = ({ start, end, catchGrip, tossGrip }: Carry): Vec3 => {
-    const out = vec();
-    const way = clamp((end - start) / TURN_OVER, LEAST_TURN, 1);
-    // There is further to go if the palm also has to end up, or start, facing up.
-    new Arc(claw, vec(0, -1, 0), right).sampleInto(out, catchGrip === tossGrip ? way : way / 4);
-    return out;
+  const gripOf = ({ kind, catchGrip, tossGrip }: Carry, thrown: boolean): Grip => {
+    const grip = thrown ? tossGrip : catchGrip;
+    // There is no clawing a club without letting go of its handle.
+    return kind === 'club' && grip === 'claw' ? 'standard' : grip;
   };
+  const flat = vec(-0.25 * side, 0, -1);
+  const fingers = (grip: Grip) =>
+    normalize(frame.direction(grip === 'penguin' ? vec(side, 0, 0.8) : grip === 'claw' ? vec(flat.x, Math.tan(CLAW_BACK), flat.z) : flat));
 
   /** A palm that would face down, but only as far over as there is time for on both sides of it, and out of the way of the prop. */
   const over = (palm: Vec3, push: Vec3 | undefined, ...room: number[]): Vec3 => {
@@ -390,29 +388,33 @@ function buildTurns(carries: Carry[], next: (i: number) => Carry, period: number
     const away = normalize(push);
     return normalize(addScaled(out, away, Math.max(0, (palm.y < 0 ? CLEAR_OVER : CLEAR) - dot(out, away))));
   };
-  const caughtPalm = (c: Carry, waited: number) => over(palmUp(c.catchVelocity, -1, c.catchGrip), c.catchVelocity && scale(c.catchVelocity, -1), waited, c.end - c.start);
+  const down = vec(0, -1, 0);
+  const palmFor = (c: Carry, thrown: boolean, ...room: number[]): Vec3 => {
+    if (gripOf(c, thrown) === 'claw') return down;
+    const push = thrown ? c.tossVelocity : c.catchVelocity && scale(c.catchVelocity, -1);
+    return over(palmDirection(push ?? up), push, ...room);
+  };
 
   return carries.flatMap((c, i) => {
     const after = next(i);
     const waits = after.start - c.end;
-    const caught = caughtPalm(c, c.start - before(i).end);
-    const thrown = over(palmUp(c.tossVelocity, 1, c.tossGrip), c.tossVelocity, c.end - c.start, waits);
-    const ready = caughtPalm(after, waits);
-    const turn = (start: number, end: number, a: Vec3, b: Vec3, ga: Grip, gb: Grip): Turn => ({
+    const caught = palmFor(c, false, c.start - before(i).end, c.end - c.start);
+    const thrown = palmFor(c, true, c.end - c.start, waits);
+    const ready = palmFor(after, false, waits, after.end - after.start);
+    const [catching, tossing, waiting] = [fingers(gripOf(c, false)), fingers(gripOf(c, true)), fingers(gripOf(after, false))];
+    const turn = (start: number, end: number, a: Vec3, b: Vec3, pointing: Vec3, to: Vec3): Turn => ({
       start,
       end,
       palm: dot(a, up) * dot(b, up) < 0 ? new Roll(a, b, inwards) : new Arc(a, b, right),
-      fingers: new Arc(fingers(ga), fingers(gb), vec(0, side, 0)),
+      fingers: new Arc(pointing, to, vec(0, side, 0)),
     });
     const middle = (c.start + c.end) / 2;
-    const top = onTop(c);
-    // Hands stay beside the handles of clubs.
-    const held = c.kind !== 'club' && (c.catchGrip === 'claw' || c.tossGrip === 'claw')
-      ? [turn(c.start, middle, caught, top, c.catchGrip, c.tossGrip), turn(middle, c.end, top, thrown, c.tossGrip, c.tossGrip)]
-      : [turn(c.start, c.end, caught, thrown, c.catchGrip, c.tossGrip)];
+    const held = caught === down && thrown === down
+      ? [turn(c.start, middle, down, down, catching, fingers('standard')), turn(middle, c.end, down, down, fingers('standard'), tossing)]
+      : [turn(c.start, c.end, caught, thrown, catching, tossing)];
     return [
       ...held,
-      turn(c.end, after.start, thrown, ready, c.tossGrip, after.catchGrip),
+      turn(c.end, after.start, thrown, ready, tossing, waiting),
     ];
   });
 }
